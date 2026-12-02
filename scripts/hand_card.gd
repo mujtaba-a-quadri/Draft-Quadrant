@@ -288,6 +288,13 @@ func _set_rect(r: Rect2) -> void:
 ## which is the only thing holding the arena. The card asks through these hooks
 ## rather than taking a typed reference, which would make the two scripts depend
 ## on each other.
+## The side's colour when this copy is upgraded, else clear (DDCardFace.plus).
+func _plus_color() -> Color:
+	if panel == null or not panel.has_method("plus_color_for"):
+		return Color(0, 0, 0, 0)
+	return panel.call("plus_color_for", card_id)
+
+
 func _panel_float(method: String, arg, fallback: float) -> float:
 	if panel == null or not panel.has_method(method):
 		return fallback
@@ -334,8 +341,10 @@ func _draw() -> void:
 	# over the board the art is blanked so the placement preview reads clearly;
 	# a hovered card drops it only while troops stand behind the art window
 	var hide_art: bool = art_hidden and state != S.IDLE and state != S.RETURN
+	DDCardFace.plus = _plus_color()
 	if paid >= 1.0:
 		DDCardFace.draw(self, kind, r, alpha, cost_col, hide_art)
+		DDCardFace.plus = Color(0, 0, 0, 0)
 		_draw_used_charge(r)
 		_draw_lock(r)
 		_draw_land_flash(r)
@@ -344,6 +353,7 @@ func _draw() -> void:
 	# The two fades never stack — a hovered or ghosted card keeps the stronger one.
 	var paper := minf(alpha, UNPLAYABLE_ALPHA)
 	DDCardFace.draw(self, kind, r, paper, cost_col, hide_art)
+	DDCardFace.plus = Color(0, 0, 0, 0)
 	draw_rect(r, UNPLAYABLE_WASH, true)
 	var fh: float = r.size.y * paid
 	if fh > 0.5:

@@ -14,6 +14,8 @@ var radius_t := 0.9
 ## centre: just past the hitbox (radius_t), so the hitbox nearly reaches them.
 const STAR_TIP_T := 1.0
 var crown := false
+## A commander under this share of its max HP shuts its eyes and stops shooting.
+const SLEEP_AT := 0.5
 var dead := false
 var atk_cd := 0.0
 var flash := 0.0
@@ -131,12 +133,18 @@ func _physics_process(delta: float) -> void:
 					burn_stack = 0.0
 					burn_ticks = 0
 					burn_timer = 0.0
+	if regen_t > 0.0:
+		regen_t = maxf(0.0, regen_t - delta)
+		hp = minf(max_hp, hp + regen_rate * delta)
 	# a curled whelp or hedgehog is the last thing worth a shot: while the
 	# current target is curled, look again every tick for anything better
 	if target == null or not _target_valid(target) or area.tiles_between(position, target.position) > reach + 1.5 \
 			or target.get("curled") == true:
 		target = _acquire()
 	if target == null:
+		queue_redraw()
+		return
+	if asleep():
 		queue_redraw()
 		return
 	if atk_cd <= 0.0 and area.tiles_between(position, target.position) <= reach:
@@ -152,6 +160,11 @@ func _physics_process(delta: float) -> void:
 		area.spawn_projectile(position, target.position, team, shot_dmg, 0.0, shot,
 			0, "bolt", false, null, 0.0, target)
 	queue_redraw()
+
+
+## A commander tower under SLEEP_AT of its HP: eyes shut, no more shots.
+func asleep() -> bool:
+	return crown and not dead and hp < max_hp * SLEEP_AT
 
 
 func _target_valid(t: Node) -> bool:
@@ -186,6 +199,18 @@ func _acquire() -> Node:
 	return best
 
 
+## Flammenmeister's warmth on a friendly tower: rate HP a second for seconds.
+var regen_rate := 0.0
+var regen_t := 0.0
+
+
+func start_regen(rate: float, seconds: float) -> void:
+	if dead:
+		return
+	regen_rate = rate
+	regen_t = seconds
+
+
 func add_poison(amount: float) -> void:
 	if dead or amount <= 0.0:
 		return
@@ -213,6 +238,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		dead = true
+		area.roster_ver += 1
 		area.on_tower_destroyed(self)
 		queue_redraw()
 
@@ -238,14 +264,30 @@ func _draw() -> void:
 		draw_circle(Vector2(0, h * 0.28), w * 0.62, Color(0, 0, 0, 0.18))
 		var team_col: Color = col.lightened(0.18)
 		# the tail sweeps away from the board: left side mirrors it outward
+		var sleeping := asleep()
 		DDArt.commander(self, ab, w * 0.62, clock, ready, team_col, int(team) == 0,
-			{"face": face_dir(), "throw": throw_t, "toss": toss_t, "cast": cast_t})
+			{"face": face_dir(), "throw": throw_t, "toss": toss_t, "cast": cast_t, "asleep": sleeping})
+		if sleeping:
+			# three z's drifting up off the sleeper, each fading as it rises
+			for k in 3:
+				var ph: float = fmod(clock * 0.6 + float(k) / 3.0, 1.0)
+				var zp := Vector2(w * (0.3 + 0.25 * ph), -w * (0.75 + 0.6 * ph))
+				draw_string(ThemeDB.fallback_font, zp, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(w * (0.28 + 0.2 * ph)),
+					Color(1, 1, 1, 0.9 * (1.0 - ph)))
 	elif area.get("diamond_towers") == true:
 		DDArt.diamond_tower(self, Vector2.ZERO, w, col, flash, area.team_ink(int(team)))
 	else:
 		DDArt.star_tower(self, Vector2.ZERO, STAR_TIP_T * float(area.TILE), col, flash, area.team_ink(int(team)))
 	if hp <= 0.0:
 		return
+	if regen_t > 0.0:
+		# Flammenmeister's warmth, as on a troop: a soft glow and little flames
+		var gl: float = 0.5 + 0.5 * sin(clock * 6.0)
+		draw_circle(Vector2.ZERO, w * 0.75, Color(1.0, 0.6, 0.2, 0.1 + 0.08 * gl))
+		for i in 4:
+			var p: float = fmod(clock * 0.9 + float(i) / 4.0, 1.0)
+			var at := Vector2((float(i) - 1.5) * w * 0.3, w * (0.3 - 0.9 * p))
+			DDArt.flame_tongue(self, at, at + Vector2(0.0, -w * 0.25 * (1.0 - p)), w * 0.07, clock, float(i) * 2.0)
 	if burn_timer > 0.0:
 		var bc := DDUnit.burn_color(burn_ticks, burn_max_ticks)
 		var a := 0.18 + 0.42 * burn_pulse

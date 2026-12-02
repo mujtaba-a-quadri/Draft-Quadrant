@@ -156,6 +156,7 @@ func _land() -> void:
 	arena.banner_flash("Shiesty picks a pocket! %d gold taken" % int(steal))
 	# back on the ground: the run home is the dangerous part
 	untargetable = false
+	arena.roster_ver += 1
 	phase = P.RETURN
 	clock = 0.0
 	bridge_col = _pick_bridge()
@@ -328,6 +329,7 @@ func _finish() -> void:
 	if dead:
 		return
 	dead = true
+	arena.roster_ver += 1
 	arena.unregister(self)
 	queue_free()
 

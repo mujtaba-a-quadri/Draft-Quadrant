@@ -55,6 +55,10 @@ func setup(a: Node2D, tm: int, at: Vector2) -> void:
 	roll_tiles = float(roll.get("distance", 8.0))
 	burst_ahead = float(roll.get("burst_ahead", 1.5))
 	burst_dmg = float(data.get("dmg", 30.0))
+	# an upgraded card (arena.deploy sets the multiplier while it casts)
+	var m := float(a.get("upgrade_mult")) if a.get("upgrade_mult") != null else 1.0
+	roll_dmg *= m
+	burst_dmg *= m
 	slow_amount = float(data.get("slow", 0.32))
 	slow_time = float(data.get("slow_time", 3.5))
 	land_to = at

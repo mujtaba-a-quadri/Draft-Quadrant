@@ -31,6 +31,10 @@ func setup(a: Node2D, k: String, tm: int) -> void:
 	burn_ticks = int(d.get("burn_ticks", 4))
 	knock = float(d.get("knock", 0.0))
 	launch = String(d.get("launch", "closest"))
+	# an upgraded card (arena.deploy sets the multiplier while it casts)
+	var m := float(a.get("upgrade_mult")) if a.get("upgrade_mult") != null else 1.0
+	dmg *= m
+	burn *= m
 	z_index = 20
 
 

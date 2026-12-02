@@ -3,7 +3,12 @@ extends Control
 ## "Choose a Card": after a won fight in a run, three full cards (face plus
 ## description) and a Skip button over the dimmed board. Click a card (or press
 ## 1-3) to add it to the run's deck, Skip (or S) to take nothing; either way the
-## run goes on to its next fight. No class_name: preloaded by arena.gd, which
+## run goes on to its next fight.
+##
+## After a regular fight (Run.reward_paths()) it opens on a choice of two paths
+## first (phase "path"): claim one of the enemy's relics, which is the whole
+## reward, or raid their deck (phase "steal": one of their cards goes into
+## yours) and then pick from the card reward as above. No class_name: preloaded by arena.gd, which
 ## puts it on its own CanvasLayer above the board and the hand.
 
 const CARD_W := 300.0
@@ -36,7 +41,8 @@ var last_hits: Array = []
 
 ## Fuel for the Fire (Run.fueled_now()): four cards, and the only ways out are
 ## Skip or Take 2, which then asks for a card to remove from the deck.
-## phase "pick" (the offered cards) or "remove" (the deck, to drop one).
+## phase "pick" (the offered cards) or "remove" (the deck, to drop one); and
+## before either, "path" (relic or raid) and "steal" (a card from their deck).
 var fueled := false
 var picked: Array = []
 var phase := "pick"
@@ -48,6 +54,16 @@ var relic_id := ""
 const RELIC_DB := preload("res://scripts/relic_db.gd")
 const DECK_CARD := Vector2(124.0, 168.0)
 const DECK_GAP := 12.0
+
+## The two paths (phase "path") and the raid (phase "steal").
+var relic_choices: Array = []
+var deck_choices: Array = []
+var relic_hover := -1
+var raid_hover := false
+var steal_hover := -1
+const PATH_W := 520.0
+const PATH_H := 500.0
+const PATH_TOP := 210.0
 
 
 func setup(p_arena: Node, p_choices: Array) -> void:
@@ -66,6 +82,10 @@ func _ready() -> void:
 	if run != null:
 		fueled = bool(run.fueled_now())
 		relic_id = String(run.last.get("relic", ""))
+		if run.reward_paths():
+			relic_choices = run.enemy_relic_choices()
+			deck_choices = run.enemy_deck_choices()
+			phase = "path"
 
 
 func _process(delta: float) -> void:
@@ -78,7 +98,8 @@ func _process(delta: float) -> void:
 		var want := 1.0 if (i == hover and not done) else 0.0
 		lift[i] = lerpf(float(lift[i]), want, k)
 	skip_lift = lerpf(skip_lift, 1.0 if (skip_hover and not done) else 0.0, k)
-	var over_any: bool = hover >= 0 or skip_hover or (take_hover and can_take_two()) or remove_hover >= 0 or back_hover
+	var over_any: bool = hover >= 0 or skip_hover or (take_hover and can_take_two()) or remove_hover >= 0 or back_hover \
+		or relic_hover >= 0 or (raid_hover and not deck_choices.is_empty()) or steal_hover >= 0
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if over_any and ready_for_input() \
 		else Control.CURSOR_ARROW
 	queue_redraw()
@@ -148,6 +169,54 @@ func back_rect() -> Rect2:
 	return Rect2(vs.x * 0.5 - SKIP_SIZE.x * 0.5, vs.y - 120.0, SKIP_SIZE.x, SKIP_SIZE.y)
 
 
+## The two path panels: the enemy's relics on the left, the raid on the right.
+func relic_panel() -> Rect2:
+	var vs := get_viewport_rect().size
+	return Rect2(vs.x * 0.5 - PATH_W - 30.0, PATH_TOP, PATH_W, PATH_H)
+
+
+func raid_panel() -> Rect2:
+	var vs := get_viewport_rect().size
+	return Rect2(vs.x * 0.5 + 30.0, PATH_TOP, PATH_W, PATH_H)
+
+
+## One relic on offer: a row with its medal and name, in one column while there
+## are a few and two once there are more.
+func relic_row(i: int) -> Rect2:
+	var p := relic_panel()
+	var two := relic_choices.size() > 5
+	var w: float = (p.size.x - 50.0) * 0.5 if two else p.size.x - 40.0
+	var col: int = i % 2 if two else 0
+	var row: int = int(i / 2) if two else i
+	return Rect2(p.position.x + 20.0 + float(col) * (w + 10.0), p.position.y + 96.0 + float(row) * 66.0, w, 58.0)
+
+
+## The raid: their deck, each card once, in rows like the remove step.
+func steal_rect(i: int) -> Rect2:
+	var vs := get_viewport_rect().size
+	var n: int = deck_choices.size()
+	var cols := mini(deck_cols(), maxi(1, n))
+	var total: float = float(cols) * DECK_CARD.x + float(cols - 1) * DECK_GAP
+	var x0: float = (vs.x - total) * 0.5
+	var row: int = int(float(i) / float(cols))
+	return Rect2(x0 + float(i % cols) * (DECK_CARD.x + DECK_GAP), 250.0 + float(row) * (DECK_CARD.y + DECK_GAP),
+		DECK_CARD.x, DECK_CARD.y)
+
+
+func _relic_at(p: Vector2) -> int:
+	for i in relic_choices.size():
+		if relic_row(i).has_point(p):
+			return i
+	return -1
+
+
+func _steal_at(p: Vector2) -> int:
+	for i in deck_choices.size():
+		if steal_rect(i).has_point(p):
+			return i
+	return -1
+
+
 func _deck_at(p: Vector2) -> int:
 	var run = get_node_or_null("/root/Run")
 	if run == null:
@@ -168,6 +237,24 @@ func _card_at(p: Vector2) -> int:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		mouse = event.position
+		relic_hover = -1
+		raid_hover = false
+		steal_hover = -1
+		if phase == "path":
+			hover = -1
+			skip_hover = false
+			take_hover = false
+			back_hover = false
+			relic_hover = _relic_at(event.position)
+			raid_hover = raid_panel().has_point(event.position)
+			return
+		if phase == "steal":
+			hover = -1
+			skip_hover = false
+			take_hover = false
+			steal_hover = _steal_at(event.position)
+			back_hover = back_rect().has_point(event.position)
+			return
 		if phase == "remove":
 			hover = -1
 			skip_hover = false
@@ -181,6 +268,21 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
 		if not ready_for_input():
+			return
+		if phase == "path":
+			var ri := _relic_at(event.position)
+			if ri >= 0:
+				take_relic(ri)
+			elif raid_panel().has_point(event.position) and not deck_choices.is_empty():
+				phase = "steal"
+				steal_hover = _steal_at(event.position)
+			return
+		if phase == "steal":
+			var si := _steal_at(event.position)
+			if si >= 0:
+				steal(si)
+			elif back_rect().has_point(event.position):
+				phase = "path"
 			return
 		if phase == "remove":
 			var d := _deck_at(event.position)
@@ -207,6 +309,12 @@ func _input(event: InputEvent) -> void:
 	# the screen owns the keyboard while it is up: Enter must not skip by accident
 	get_viewport().set_input_as_handled()
 	if not ready_for_input():
+		return
+	if phase == "path":
+		return
+	if phase == "steal":
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_BACKSPACE:
+			phase = "path"
 		return
 	if phase == "remove":
 		if event.keycode == KEY_ESCAPE or event.keycode == KEY_BACKSPACE:
@@ -246,6 +354,28 @@ func remove_card(d: int) -> void:
 	_finish()
 
 
+## The relic path: the enemy's relic `i` is yours, and the reward is done.
+func take_relic(i: int) -> void:
+	if done or i < 0 or i >= relic_choices.size():
+		return
+	var run = get_node_or_null("/root/Run")
+	if run == null or not run.take_enemy_relic(String(relic_choices[i])):
+		return
+	done = true
+	_finish()
+
+
+## The raid: their card `i` goes into your deck, then the card reward.
+func steal(i: int) -> void:
+	if done or i < 0 or i >= deck_choices.size():
+		return
+	var run = get_node_or_null("/root/Run")
+	if run == null or not run.steal_card(String(deck_choices[i])):
+		return
+	phase = "pick"
+	hover = _card_at(mouse)
+
+
 func pick(i: int) -> void:
 	if done or i < 0 or i >= choices.size():
 		return
@@ -283,6 +413,12 @@ func _draw() -> void:
 		return
 	if relic_id != "":
 		_draw_relic_notice(font, vs, a)
+	if phase == "path":
+		_draw_paths(font, vs, a)
+		return
+	if phase == "steal":
+		_draw_steal(font, vs, a)
+		return
 	# the banner: a ribbon with its ends folded back
 	var bw := 420.0
 	var by: float = card_rect(0).position.y - 92.0
@@ -303,6 +439,8 @@ func _draw() -> void:
 			sub = "take 2 and remove 1 from your deck  ·  or skip (the next one stays like this)"
 		elif run.relics.has("fuel"):
 			sub += "  (skipping lights Fuel for the Fire)"
+		if String(run.stolen) != "":
+			sub = "%s is yours  ·  %s" % [DDCard.pretty(String(run.stolen)), sub]
 		draw_string(font, Vector2(0, ribbon.end.y + 24.0), sub, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16,
 			Color(0.85, 0.82, 0.74, a))
 	# the cards; the hovered one lifts and grows a little. Every icon each one
@@ -359,6 +497,109 @@ func _draw() -> void:
 				tip_hit = h
 		if not tip_hit.is_empty():
 			_draw_tip(font, DDCardFace.tip_for(tip_hit), tip_hit["c"], float(tip_hit["r"]))
+
+
+## The ribbon over the path and raid screens.
+func _draw_ribbon(font: Font, vs: Vector2, a: float, text: String, y: float) -> void:
+	var bw := 420.0
+	var ribbon := Rect2(vs.x * 0.5 - bw * 0.5, y, bw, 56.0)
+	var tail := Color(0.62, 0.52, 0.36, a)
+	for s in [-1.0, 1.0]:
+		var ex: float = ribbon.position.x if s < 0.0 else ribbon.end.x
+		draw_colored_polygon(PackedVector2Array([Vector2(ex, y + 10.0), Vector2(ex + s * 54.0, y + 10.0),
+			Vector2(ex + s * 38.0, y + 38.0), Vector2(ex + s * 54.0, y + 66.0), Vector2(ex, y + 66.0)]), tail.darkened(0.25))
+	draw_rect(ribbon, Color(0.86, 0.76, 0.56, a), true)
+	draw_rect(ribbon, Color(0.32, 0.24, 0.14, a), false, 3.0)
+	draw_string(font, ribbon.position + Vector2(0, 39.0), text, HORIZONTAL_ALIGNMENT_CENTER, bw, 30,
+		Color(0.24, 0.16, 0.08, a))
+
+
+## Phase "path": the enemy's relics on the left (click one to take it), the
+## raid on the right (click it to pick a card from their deck).
+func _draw_paths(font: Font, vs: Vector2, a: float) -> void:
+	_draw_ribbon(font, vs, a, "Spoils of War", PATH_TOP - 100.0)
+	draw_string(font, Vector2(0, PATH_TOP - 18.0), "take one of their relics  ·  or raid their deck and take a card reward",
+		HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.82, 0.74, a))
+	# the relics
+	var lp := relic_panel()
+	var lit: bool = relic_hover >= 0
+	draw_rect(lp, Color(0.1, 0.08, 0.05, 0.94 * a), true)
+	draw_rect(lp, Color(1.0, 0.82, 0.4, a) if lit else Color(0.6, 0.5, 0.3, a), false, 3.0 if lit else 2.0)
+	draw_string(font, lp.position + Vector2(0, 42.0), "Claim a Relic", HORIZONTAL_ALIGNMENT_CENTER, lp.size.x, 28,
+		Color(1.0, 0.88, 0.55, a))
+	draw_string(font, lp.position + Vector2(0, 70.0), "one of theirs, to keep", HORIZONTAL_ALIGNMENT_CENTER,
+		lp.size.x, 14, Color(0.85, 0.82, 0.74, a))
+	if relic_choices.is_empty():
+		draw_string(font, lp.position + Vector2(0, lp.size.y * 0.5), "none you don't already have",
+			HORIZONTAL_ALIGNMENT_CENTER, lp.size.x, 16, Color(0.7, 0.66, 0.6, a))
+	for i in relic_choices.size():
+		var id := String(relic_choices[i])
+		var rr := relic_row(i)
+		var on: bool = i == relic_hover
+		draw_rect(rr, Color(0.22, 0.17, 0.1, a) if on else Color(0.15, 0.12, 0.08, a), true)
+		if on:
+			draw_rect(rr, Color(1.0, 0.88, 0.5, a), false, 2.5)
+		var c := Vector2(rr.position.x + 32.0, rr.get_center().y)
+		DDArt.relic_medal(self, id, c, 23.0, 0.0, -1, 0.0, t)
+		draw_string(font, Vector2(c.x + 34.0, c.y + 6.0), RELIC_DB.relic_name(id), HORIZONTAL_ALIGNMENT_LEFT,
+			rr.size.x - 72.0, 16, Color(0.95, 0.92, 0.85, a))
+	if relic_hover >= 0:
+		# what the hovered one does, along the panel's foot
+		var body := String(RELIC_DB.get_relic(String(relic_choices[relic_hover])).get("text", ""))
+		draw_multiline_string(font, Vector2(lp.position.x + 20.0, lp.end.y - 54.0), body, HORIZONTAL_ALIGNMENT_CENTER,
+			lp.size.x - 40.0, 15, -1, Color(0.92, 0.9, 0.85, a))
+	# the raid
+	var rp := raid_panel()
+	var can_raid := not deck_choices.is_empty()
+	var rlit: bool = raid_hover and can_raid
+	draw_rect(rp, Color(0.05, 0.08, 0.1, 0.94 * a), true)
+	draw_rect(rp, Color(0.55, 0.95, 1.0, a) if rlit else Color(0.3, 0.5, 0.55, a), false, 3.0 if rlit else 2.0)
+	draw_string(font, rp.position + Vector2(0, 42.0), "Raid their Deck", HORIZONTAL_ALIGNMENT_CENTER, rp.size.x, 28,
+		Color(0.7, 0.95, 1.0, a))
+	draw_string(font, rp.position + Vector2(0, 70.0), "a card of theirs  +  a card reward", HORIZONTAL_ALIGNMENT_CENTER,
+		rp.size.x, 14, Color(0.8, 0.86, 0.88, a))
+	# three of their cards in a stepped row in the middle (upright: a card face
+	# sets its own draw transform, so it cannot be turned from here)
+	var shown: int = mini(3, deck_choices.size())
+	var cs := Vector2(150.0, 204.0)
+	var mid := Vector2(rp.get_center().x, rp.position.y + 290.0)
+	for k in shown:
+		var off: float = float(k) - float(shown - 1) * 0.5
+		var rise: float = 14.0 if rlit else 0.0
+		var cc := mid + Vector2(off * 140.0, absf(off) * 18.0 - rise)
+		DDCardFace.draw(self, String(deck_choices[k]), Rect2(cc - cs * 0.5, cs), a)
+	var foot := "they had no deck"
+	if can_raid:
+		foot = "%d different cards to choose from" % deck_choices.size()
+	draw_string(font, Vector2(rp.position.x, rp.end.y - 30.0), foot, HORIZONTAL_ALIGNMENT_CENTER, rp.size.x, 15,
+		Color(0.8, 0.86, 0.88, a))
+
+
+## Phase "steal": their deck, each card once; click one to take it.
+func _draw_steal(font: Font, vs: Vector2, a: float) -> void:
+	_draw_ribbon(font, vs, a, "Raid their Deck", 110.0)
+	draw_string(font, Vector2(0, 204.0), "click a card to put it in your deck  ·  then choose a card reward",
+		HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.82, 0.74, a))
+	for i in deck_choices.size():
+		var r := steal_rect(i)
+		if i == steal_hover:
+			r = r.grow(6.0)
+		DDCardFace.draw(self, String(deck_choices[i]), r, a)
+		if i == steal_hover:
+			draw_rect(r.grow(3.0), Color(0.55, 0.95, 1.0, a), false, 4.0)
+	if steal_hover >= 0:
+		# the hovered one in full, under the row
+		var big := Vector2(240.0, 368.0)
+		var last_r := steal_rect(deck_choices.size() - 1)
+		var fr := Rect2(Vector2(vs.x * 0.5 - big.x * 0.5, last_r.end.y + 24.0), big)
+		if fr.end.y > back_rect().position.y - 12.0:
+			fr.position.y = back_rect().position.y - 12.0 - big.y
+		DDCardFace.draw_full(self, String(deck_choices[steal_hover]), fr, a)
+	var br := back_rect()
+	draw_rect(br, Color(0.3, 0.32, 0.38, a) if not back_hover else Color(0.4, 0.43, 0.5, a), true)
+	draw_rect(br, Color(0.1, 0.1, 0.14, a), false, 3.0)
+	draw_string(font, Vector2(br.position.x, br.get_center().y + 9.0), "Back", HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 26,
+		Color(1, 1, 1, a))
 
 
 ## "Relic gained": the medallion, its name and what it does, across the top.

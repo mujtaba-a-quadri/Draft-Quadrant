@@ -18,6 +18,7 @@ static func draw_all(ci: CanvasItem, a) -> void:
 		_hover(ci, a, a.get_global_mouse_position())
 	_hud(ci, a)
 	a._draw_relics()
+	a._draw_opponent_corner()
 	_result(ci, a)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -314,19 +315,14 @@ static func _result(ci: CanvasItem, a) -> void:
 	var run = a.get_node_or_null("/root/Run")
 	if run != null and run.active and not (run.last as Dictionary).is_empty():
 		var hp_left := int(ceilf(float(run.commander_hp)))
-		if run.won_run:
-			verdict = "RUN COMPLETE"
-			sub = "all %d fights won  ·  commander %d / %d HP" % [run.ACT.size(), hp_left, int(run.COMMANDER_MAX)]
-			hint = "press Enter for a new run"
-		elif run.over:
+		if run.over:
 			verdict = "RUN OVER"
-			sub = "fell at fight %d of %d, %s" % [run.floor_index + 1, run.ACT.size(), String(run.last.get("name", ""))]
+			sub = "fell on floor %d of %d, %s" % [run.floor_index + 1, run.FLOORS, String(run.last.get("name", ""))]
 			hint = "press Enter for a new run"
 		else:
 			verdict = "VICTORY"
-			var nxt: Dictionary = run.encounter_at(run.floor_index + 1)
-			sub = "commander %d / %d HP carries on  ·  next: %s" % [hp_left, int(run.COMMANDER_MAX), String(nxt["name"])]
-			hint = "choose a card to continue" if run.reward_pending() else "press Enter to continue"
+			sub = "commander %d / %d HP carries on" % [hp_left, int(run.COMMANDER_MAX)]
+			hint = "choose a card to continue" if run.reward_pending() else "press Enter for the map"
 	ci.draw_string(ThemeDB.fallback_font, Vector2(board.position.x, board.position.y + 380.0), verdict,
 		HORIZONTAL_ALIGNMENT_CENTER, board.size.x, 44, Color(1.0, 0.95, 0.8))
 	if sub != "":

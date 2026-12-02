@@ -7,3 +7,6 @@ debug/
 # editor / OS noise
 .DS_Store
 Thumbs.db
+
+# copyrighted placeholder music, local only (sfx.gd plays whatever is here)
+musictoreplace/

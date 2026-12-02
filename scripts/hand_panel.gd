@@ -66,7 +66,8 @@ func _ready() -> void:
 func _build_cards() -> void:
 	if not cards.is_empty():
 		return
-	var slots: int = int(arena.HAND_MAX) if arena != null else 8
+	# room for relics that raise the cap (arena.hand_cap)
+	var slots: int = int(arena.HAND_MAX) + 6 if arena != null else 12
 	for i in slots:
 		var c := DDHandCard.new()
 		c.setup(self, player, i)
@@ -323,6 +324,13 @@ func gold_fraction(kind: String) -> float:
 
 ## Seconds before this copy can be played (0: free). A whelp that just swapped
 ## in waits a few seconds (arena.card_lock).
+## An upgraded copy's name colour (the side's own), or clear for a plain one.
+func plus_color_for(id: int) -> Color:
+	if arena == null or not arena.has_method("is_upgraded") or not arena.is_upgraded(player, id):
+		return Color(0, 0, 0, 0)
+	return arena.team_color(player)
+
+
 func lock_left_for(id: int) -> float:
 	if arena == null:
 		return 0.0
@@ -362,7 +370,7 @@ func _draw() -> void:
 		accent.lightened(0.3))
 	_draw_next(font)
 	# full hand: the leftmost card is about to be discarded on the next draw
-	if hand().size() >= arena.HAND_MAX:
+	if hand().size() >= arena.hand_cap(player):
 		_draw_discard_warning(font)
 
 
@@ -373,7 +381,10 @@ func _draw_next(font: Font) -> void:
 	var r := next_rect()
 	draw_string(font, Vector2(r.position.x, r.position.y - 3.0), "NEXT", HORIZONTAL_ALIGNMENT_CENTER, NEXT_W, 10,
 		Color(0.62, 0.64, 0.74))
+	if not (arena.queue_ids[player] as Array).is_empty():
+		DDCardFace.plus = plus_color_for(int(arena.queue_ids[player][0]))
 	DDCardFace.draw(self, String(arena.queues[player][0]), r, 0.9)
+	DDCardFace.plus = Color(0, 0, 0, 0)
 	# greyed a little: it is not in the hand yet
 	var tint := StyleBoxFlat.new()
 	tint.bg_color = Color(0.42, 0.43, 0.48, 0.38)
@@ -381,7 +392,7 @@ func _draw_next(font: Font) -> void:
 	draw_style_box(tint, r)
 	var frac: float = 1.0 - clampf(float(arena.draw_timer[player]) / float(arena.draw_interval()), 0.0, 1.0)
 	# the edge trace is the draw timer: no bar underneath it any more
-	_next_progress_line(frac, hand().size() >= arena.HAND_MAX)
+	_next_progress_line(frac, hand().size() >= arena.hand_cap(player))
 
 
 ## A line tracing the NEXT card's edge, starting and ending at its top-left
@@ -441,7 +452,7 @@ func _draw_discard_warning(font: Font) -> void:
 	var mid := Vector2(-92.0 - 0.3 * h, 0.0)
 	var body := Rect2(at.call(Vector2(-92.0, -9.0)), Vector2(92.0, 18.0) * s)
 	draw_rect(body.grow(2.0), edge, true)
-	DDArt.warning_glyph(self, at.call(mid), h * s, edge, edge, -PI * 0.5, 0.6, 0.085 + 4.0 / (h * s))
+	DDArt.warning_glyph(self, at.call(mid), h * s, edge, edge, -PI * 0.5, 0.6, 0.085 + 4.0 / (h * s), 1.0, 0.5, "sharp", true)
 	# red body, black rim, black word
 	draw_rect(body, red, true)
 	draw_rect(body, black, false, 2.0 * s)
@@ -458,7 +469,7 @@ func _draw_discard_warning(font: Font) -> void:
 		for v in [tri[0], tri[1], tri[2], tri[0]]:
 			halo.append(at.call(mid + c0 + (v - c0) * grow))
 		draw_polyline(halo, Color(1.0, 0.25, 0.2, 0.6 * beat), 2.5, true)
-	DDArt.warning_glyph(self, at.call(mid), h * s, red, black, -PI * 0.5)
+	DDArt.warning_glyph(self, at.call(mid), h * s, red, black, -PI * 0.5, 0.6, 0.085, 1.0, 0.5, "sharp", true)
 
 
 ## The opponent does not show a hand: their gold reads as ten coins instead.

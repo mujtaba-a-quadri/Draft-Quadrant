@@ -330,6 +330,7 @@ func begin_burrow(victim: Node) -> bool:
 
 func _go_under() -> void:
 	dead = true
+	arena.roster_ver += 1
 	offset = Vector2.ZERO
 	position = base
 	_set_state(A.AWAY)
@@ -386,6 +387,7 @@ func _burst() -> void:
 	t.setup(arena, team, victim)
 	t.position = victim.position
 	arena.units.append(t)
+	arena.roster_ver += 1
 	arena.add_child(t)
 	# the tentacle squeezes on its own clock (first squeeze on the grab)
 	if is_instance_valid(victim) and not victim.dead:
@@ -461,6 +463,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 func sink() -> void:
 	hp = 0.0
 	dead = true
+	arena.roster_ver += 1
 	down = true
 	offset = Vector2.ZERO
 	position = base

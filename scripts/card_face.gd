@@ -31,6 +31,10 @@ static var _a := 1.0
 ## for the "+N" overflow chip id "more" with "hidden" (the ids it stands for).
 ## The reward screen uses it for tooltips; null (the default) records nothing.
 static var hit_log = null
+## Set around a draw call to show an upgraded copy: the name gets a "+" in this
+## colour (the side's own) and its HP and damage read DDCard.UPGRADE_MULT higher.
+## Alpha 0 (the default) is a plain card. Drawers set it and put it back.
+static var plus := Color(0, 0, 0, 0)
 
 ## What each icon means, for a player: [title, sentence]. %s is the icon's count.
 const TIPS := {
@@ -85,7 +89,7 @@ static func tip_for(hit: Dictionary) -> Array:
 	return [String(tip[0]), body]
 
 const ATTACK_NAMES := {
-	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
+	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "archibald": "Yazh Bow", "lich": "Reaping Scythe", "shrimp": "Snap", "ammit": "Claws", "beetle": "Boiling Spray", "culverin": "Culverin", "mantisshrimp": "Cavitation Punch", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite", "raptorbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
 	"slate": "Jawbreaker", "hawk": "Dive", "hedgehog": "Quills",
 	"hero": "Sword", "alchemist": "Splash Potion", "zombie": "Claw",
 	"snowman": "—", "idol": "Taunt", "lizard": "Rifle", "warren": "Burrow",
@@ -93,7 +97,7 @@ const ATTACK_NAMES := {
 	"kraken": "Red Orbs", "krakenarm": "Tentacle Slam",
 	"parasite1": "Bite", "parasite2": "Hooks", "parasite3": "Scythes", "parasite4": "Claws",
 	"dominion_puissance": "Decree", "dominion_armor": "Decree",
-	"spider": "Front Legs","spideregg": "—", "spiderling": "Venom Bite", "troll": "Tree Club", "brawler": "Claw Swipe",
+	"spider": "Front Legs","spideregg": "—", "spiderling": "Venom Bite", "troll": "Tree Club", "brawler": "Claw Swipe", "moose": "Stomp",
 	"fireball": "Fireball", "firebolt": "Firebolt", "snowball": "Snowball",
 }
 
@@ -163,6 +167,8 @@ const ATTACKS := {
 	"enkidu": [["ranged", "Spear Throw", 45, "3 - 4.5 tiles"], ["melee", "Spear", 24, "hits air"]],
 	"frog": [["special", "Poison Leap", 10, "poison, once, 2 tiles"]],
 	"hedgehog": [["melee", "Quills", 12, "curl burst + 8 thorns"]],
+	"moose": [["melee", "Stomp", 34, "rears and stomps"], ["special", "Gravity Pull", 0, "3 - 4.5 tiles: 2 in, 40 deg cone"],
+		["melee", "Hind Kick", 55, "from behind: stun 1 s, shove 1"]],
 	"snowman": [["special", "Meltdown", 30, "on death: 3 tiles, slows"]],
 	"idol": [["special", "Taunt", 0, "lures enemies, a boulder on death"]],
 	"valkyrie": [["melee", "Charge", 64, "after 1.5 s moving: 2x speed"], ["melee", "Lance", 35, "every troop in her path"],
@@ -230,7 +236,8 @@ static func art_rect(kind: String, r: Rect2, with_desc: bool = false) -> Rect2:
 	var n_attacks := attacks_of(kind).size()
 	var panel := r.grow(-maxf(2.0, 9.0 * s))
 	var header_h := 38.0 * s
-	var strip_room := 24.0 * s if level >= 2 else 6.0 * s
+	var sd: Dictionary = DDCard.upgraded(kind) if plus.a > 0.0 else DDCard.get_card(kind)
+	var strip_room: float = _strip_room(_strip_layout(sd, w), s)
 	var bar_room := 44.0 * s if panel.size.y > 110.0 else 0.0
 	var atk_min := clampf(11.0 * s, 7.0, 14.0) * 2.0 + 4.0
 	if level == 3:
@@ -249,6 +256,12 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 	var accent: Color = d["accent"]
 	var level := 3 if w >= 260.0 else (2 if w >= 170.0 else (1 if w >= 120.0 else 0))
 	var attacks := attacks_of(kind)
+	var up := plus.a > 0.0
+	if up:
+		# an upgraded copy shows the stats it plays with: its own upgrade's, or
+		# the multiplier's
+		d = DDCard.upgraded(kind)
+		attacks = attacks_of(kind, d) if DDCard.has_own_upgrade(kind) else _scaled_attacks(attacks, DDCard.UPGRADE_MULT)
 	# the border and the panel
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = _c(trim)
@@ -273,7 +286,8 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 	var header_h := 38.0 * s
 	var show_bar := panel.size.y > 110.0
 	var chip_r := clampf(11.0 * s, 7.0, 14.0)
-	var strip_room := 24.0 * s if level >= 2 else 6.0 * s
+	var strip_lay := _strip_layout(d, w)
+	var strip_room: float = _strip_room(strip_lay, s)
 	var art := art_rect(kind, r, with_desc)
 	# type tag, cost, name, HP
 	if level >= 2:
@@ -288,7 +302,8 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 	var cost_ink := OUT if cost_col.a <= 0.0 else Color(cost_col.r, cost_col.g, cost_col.b)
 	ci.draw_string(font, cost_c + Vector2(-cost_r, cost_r * 0.42), str(int(d["cost"])), HORIZONTAL_ALIGNMENT_CENTER,
 		cost_r * 2.0, maxi(8, int(cost_r * 1.3)), _c(cost_ink))
-	var hp_txt := _hp_text(d)
+	# d's own HP is already the upgraded one; m scales a partner's (looked up apart)
+	var hp_txt := _hp_text(d, DDCard.UPGRADE_MULT if up and not DDCard.has_own_upgrade(kind) else 1.0)
 	var hp_sz := maxi(8, int(20.0 * s))
 	var hp_w: float = font.get_string_size(hp_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, hp_sz).x
 	var name_y := y0 + 28.0 * s
@@ -301,11 +316,19 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 	var name_left := cost_c.x + cost_r + 4.0 * s
 	var name_avail: float = x0 + pw - name_left - hp_w - (30.0 * s if level >= 1 else 8.0 * s)
 	var nm := String(d["name"]) if level >= 2 else DDCard.short_name(kind)
+	if up:
+		nm += "+"
 	var n_sz := fitted(font, nm, name_avail, 20.0 * s, 7.0)
 	if font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, n_sz).x > name_avail:
-		nm = DDCard.tiny_name(kind)
+		nm = DDCard.tiny_name(kind) + ("+" if up else "")
 		n_sz = fitted(font, nm, name_avail, 20.0 * s, 6.0)
-	ci.draw_string(font, Vector2(name_left, name_y), nm, HORIZONTAL_ALIGNMENT_LEFT, name_avail, n_sz, _c(OUT))
+	# an upgraded copy's name is in its side's colour, with a dark edge to read on the paper
+	if up:
+		for o in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]:
+			ci.draw_string(font, Vector2(name_left, name_y) + o * maxf(0.6, s), nm, HORIZONTAL_ALIGNMENT_LEFT, name_avail, n_sz,
+				_c(Color(0.08, 0.06, 0.08, 0.55)))
+	ci.draw_string(font, Vector2(name_left, name_y), nm, HORIZONTAL_ALIGNMENT_LEFT, name_avail, n_sz,
+		_c(Color(plus.r, plus.g, plus.b) if up else OUT))
 	# the art window
 	ci.draw_rect(art.grow(3.0 * s), _c(trim_dark()))
 	ci.draw_rect(art.grow(1.5 * s), _c(trim))
@@ -359,14 +382,19 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 		DDArt.bare = false
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# the middle line under the art
-	var strip := Rect2(x0 + 14.0 * s, art.end.y + 5.0 * s, pw - 28.0 * s, 13.0 * s)
+	# the label: the unit's type and how it moves, on every size of card; two
+	# lines (and a taller label) when one will not fit
+	var side := maxf(4.0, 14.0 * s)
+	var strip := Rect2(x0 + side, art.end.y + maxf(2.0, 5.0 * s), pw - 2.0 * side, float(strip_lay["h"]))
 	var atk_top := art.end.y + strip_room
-	if level >= 2:
-		ci.draw_rect(strip, _c(line))
-		ci.draw_rect(strip, _c(line.darkened(0.3)), false, 1.0)
-		var strip_ink := Color(0.3, 0.22, 0.1) if line.get_luminance() > 0.5 else Color(0.97, 0.95, 0.9)
-		ci.draw_string(font, Vector2(strip.position.x + 4.0 * s, strip.end.y - 3.0 * s), _info_text(d),
-			HORIZONTAL_ALIGNMENT_CENTER, strip.size.x - 8.0 * s, maxi(6, int(9.0 * s)), _c(strip_ink))
+	ci.draw_rect(strip, _c(line))
+	ci.draw_rect(strip, _c(line.darkened(0.3)), false, 1.0)
+	var strip_ink := Color(0.3, 0.22, 0.1) if line.get_luminance() > 0.5 else Color(0.97, 0.95, 0.9)
+	var st_sz := int(strip_lay["size"])
+	var st_lh: float = font.get_height(st_sz)
+	var st_top: float = strip.get_center().y - st_lh * float(strip_lay["lines"]) * 0.5
+	ci.draw_multiline_string(font, Vector2(strip.position.x + maxf(2.0, 4.0 * s), st_top + font.get_ascent(st_sz)),
+		String(strip_lay["text"]), HORIZONTAL_ALIGNMENT_CENTER, float(strip_lay["avail"]), st_sz, 2, _c(strip_ink))
 	# without the description there is room to name the attributes: icon and a
 	# word each, two to a row, under the attacks. Otherwise the bar of icons.
 	var listed := false
@@ -407,7 +435,7 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 		for a in attacks:
 			_attack_row_mid(ci, a, Rect2(x0 + 6.0 * s, y2, pw - 12.0 * s, row_h2), s)
 			y2 += row_h2
-	elif level == 1 and not attacks.is_empty():
+	elif level <= 1 and not attacks.is_empty():
 		_attack_chips_named(ci, attacks, Rect2(x0 + 4.0 * s, atk_top, pw - 8.0 * s, atk_bottom - atk_top), chip_r, s)
 	else:
 		# chips: icon + damage side by side
@@ -426,12 +454,12 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 
 # ------------------------------------------------------------------ what it says
 
-static func _hp_text(d: Dictionary) -> String:
+static func _hp_text(d: Dictionary, m: float = 1.0) -> String:
 	if String(d.get("type", "troop")) == "spell":
 		return ""
-	var hp := int(d["hp"])
+	var hp := int(round(float(d["hp"])))
 	if d.has("partner"):
-		return "%d+%d" % [hp, int(DDCard.get_card(String(d["partner"]))["hp"])]
+		return "%d+%d" % [hp, int(round(float(DDCard.get_card(String(d["partner"]))["hp"]) * m))]
 	# a swarm: HP of one body, then how many land
 	var n := int(d.get("count", 0))
 	if d.has("swarm_offsets") and n <= 1:
@@ -466,26 +494,93 @@ static func _draw_badge(ci: CanvasItem, font: Font, cost_c: Vector2, cost_r: flo
 ## The unit a card makes over time (a summoner building's spawn, the
 ## Nekomancer's ritual), or "" if it makes none.
 static func _minion_of(d: Dictionary) -> String:
-	for key in ["summon", "ritual"]:
+	for key in ["summon", "ritual", "souls"]:
 		var cfg: Dictionary = d.get(key, {})
 		if cfg.has("unit"):
 			return String(cfg["unit"])
 	return ""
 
 
-static func _info_text(d: Dictionary) -> String:
+## The label under the art: the unit's type (card_db "tribe": Human, Bug, ...)
+## first, then how it moves. Troop / building / spell is the tag over the name,
+## so it is not repeated here. One entry per item, most important first.
+static func _info_items(d: Dictionary) -> Array:
+	return Array(_info_text(d).split("  -  "))
+
+
+## The items joined into one line.
+static func _info_text(d: Dictionary, short: bool = false) -> String:
+	var sep := "  -  " if not short else " - "
+	var parts: Array = []
+	var tribe := String(d.get("tribe", ""))
+	if tribe != "":
+		parts.append(tribe)
 	if d.has("dominion"):
-		return "Dominion  -  cast anywhere  -  lasts the fight"
-	match String(d.get("type", "troop")):
-		"spell":
-			return "Spell  -  from your %s tower" % ("king" if String(d.get("launch", "")) == "king" else "nearest")
-		"building":
-			if float(d.get("speed", 0.0)) > 0.0:
-				# a moving building (the Ballista)
-				return "Moving building  -  speed %.2f  -  range %.1f tiles" % [float(d["speed"]), float(d.get("reach", 0.0))]
-			var fp: Array = d.get("footprint", [1, 1])
-			return "Building  -  %dx%d  -  lasts %ds" % [int(fp[0]), int(fp[1]), int(d.get("lifetime", 0))]
-	return "Troop  -  speed %.2f  -  sight %.1f tiles" % [float(d.get("speed", 0.0)), float(d.get("aggro", 0.0))]
+		parts.append_array(["Cast anywhere", "lasts the fight"] if not short else ["Anywhere", "this fight"])
+	else:
+		match String(d.get("type", "troop")):
+			"spell":
+				var from := "king" if String(d.get("launch", "")) == "king" else "nearest"
+				parts.append(("From your %s tower" % from) if not short else ("From %s tower" % from))
+			"building":
+				if float(d.get("speed", 0.0)) > 0.0:
+					# a moving building (the Ballista)
+					if short:
+						parts.append_array(["speed %.1f" % float(d["speed"]), "range %.1f" % float(d.get("reach", 0.0))])
+					else:
+						parts.append_array(["Moving", "speed %.2f" % float(d["speed"]),
+							"range %.1f tiles" % float(d.get("reach", 0.0))])
+				else:
+					var fp: Array = d.get("footprint", [1, 1])
+					parts.append_array(["%dx%d" % [int(fp[0]), int(fp[1])], "lasts %ds" % int(d.get("lifetime", 0))])
+			_:
+				if short:
+					parts.append_array(["speed %.1f" % float(d.get("speed", 0.0)), "sight %.1f" % float(d.get("aggro", 0.0))])
+				else:
+					parts.append_array(["speed %.2f" % float(d.get("speed", 0.0)),
+						"sight %.1f tiles" % float(d.get("aggro", 0.0))])
+	return sep.join(PackedStringArray(parts))
+
+
+## How the label under the art is set for a card `w` wide: one line, its text
+## and font size. On a big face the label is small type under big attack rows;
+## on a smaller one it is a size under the attack names. If the items do not
+## all fit, they go from the right one whole item at a time (the type stays);
+## only the type alone is ever shrunk or clipped. Shared by art_rect and _card.
+static func _strip_layout(d: Dictionary, w: float) -> Dictionary:
+	var font: Font = ThemeDB.fallback_font
+	var s: float = w / 300.0
+	var level := 3 if w >= 260.0 else (2 if w >= 170.0 else (1 if w >= 120.0 else 0))
+	var pad := maxf(2.0, 9.0 * s)
+	var avail: float = (w - 2.0 * pad) - 2.0 * maxf(4.0, 14.0 * s) - 2.0 * maxf(2.0, 4.0 * s)
+	var sz: int
+	if level == 3:
+		sz = maxi(8, int(12.0 * s))
+	elif level == 2:
+		sz = maxi(7, int(13.0 * s) - 1)
+	else:
+		# a size under the small face's attack names (_attack_chips_named)
+		sz = maxi(7, int(maxf(_chip_r(s) * 1.4, 12.0 * s)) - 1)
+	var items := _info_items(d)
+	var text := "  -  ".join(PackedStringArray(items))
+	while items.size() > 1 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > avail:
+		items.pop_back()
+		text = "  -  ".join(PackedStringArray(items))
+	while sz > 7 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > avail:
+		sz -= 1
+	text = _clip(font, text, avail, sz)
+	return {"text": text, "size": sz, "lines": 1, "avail": avail,
+		"h": font.get_height(sz) + maxf(3.0, 4.0 * s)}
+
+
+## The attack chip radius on a face `s` (= width / 300) wide.
+static func _chip_r(s: float) -> float:
+	return clampf(11.0 * s, 7.0, 14.0)
+
+
+## The art-to-attacks gap the label takes: a little air, the label, a little air.
+static func _strip_room(lay: Dictionary, s: float) -> float:
+	return maxf(2.0, 5.0 * s) + float(lay["h"]) + maxf(2.0, 6.0 * s)
 
 
 static func traits_of(kind: String) -> Array:
@@ -509,21 +604,21 @@ static func traits_of(kind: String) -> Array:
 		n = 2
 	if n > 1:
 		out.append(["swarm", "%d" % n])
-	if d.has("summon") or d.has("ritual") or d.has("hatch"):
+	if d.has("summon") or d.has("ritual") or d.has("hatch") or d.has("souls"):
 		out.append(["spawner", ""])
-	if float(d.get("burn", 0.0)) > 0.0 or float(payload.get("burn", 0.0)) > 0.0 or d.has("kamikaze") \
+	if float(d.get("burn", 0.0)) > 0.0 or float(payload.get("burn", 0.0)) > 0.0 or d.has("kamikaze") or d.has("spray") or d.has("punch") \
 			or d.has("ground_fire") or kind == "dragon":
 		out.append(["burn", ""])
 	if float(d.get("poison", 0.0)) > 0.0 or d.has("frog") or float(payload.get("poison", 0.0)) > 0.0:
 		out.append(["poison", ""])
 	if d.has("slow") or d.has("slow_time") or d.has("death_aoe"):
 		out.append(["slow", ""])
-	if float(payload.get("stun", 0.0)) > 0.0 or d.has("greatsword"):
+	if float(payload.get("stun", 0.0)) > 0.0 or d.has("greatsword") or d.has("punch") or d.has("kick"):
 		out.append(["stun", ""])
 	if d.has("knock") or d.has("curl") or d.has("staff") or d.has("boomerang") or d.has("greatsword") \
-			or d.has("wool") or (d.has("roll") and kind == "snowball"):
+			or d.has("wool") or (d.has("roll") and kind == "snowball") or d.has("punch") or d.has("kick") or d.has("gravity"):
 		out.append(["knock", ""])
-	if float(d.get("splash", 0.0)) > 0.0 or d.has("spread") or d.has("greatsword") or d.has("staff"):
+	if float(d.get("splash", 0.0)) > 0.0 or d.has("spread") or d.has("greatsword") or d.has("staff") or d.has("scythe") or d.has("spray"):
 		out.append(["splash", ""])
 	if d.has("boomerang") or d.has("staff"):
 		out.append(["pierce", ""])
@@ -537,7 +632,7 @@ static func traits_of(kind: String) -> Array:
 		out.append(["pierce", ""])
 	if d.has("guard") or d.has("curl") or d.has("shield"):
 		out.append(["shield", ""])
-	if d.has("staff"):
+	if d.has("staff") or d.has("gulp"):
 		out.append(["regen", ""])
 	if d.has("dodge"):
 		out.append(["evasive", ""])
@@ -546,7 +641,7 @@ static func traits_of(kind: String) -> Array:
 	if float(d.get("lifetime", 0.0)) > 0.0:
 		out.append(["hourglass", "%ds" % int(d["lifetime"])])
 	if d.has("death_aoe") or bool((d.get("summon", {}) as Dictionary).get("on_death", false)) or d.has("hatch") \
-			or kind == "idol":
+			or kind == "idol" or d.has("souls"):
 		out.append(["death", ""])
 	if d.has("kamikaze") or d.has("frog"):
 		out.append(["boom", ""])
@@ -561,10 +656,21 @@ static func traits_of(kind: String) -> Array:
 	return out
 
 
-static func attacks_of(kind: String) -> Array:
+## The attack rows with every damage figure times m (an upgraded copy).
+static func _scaled_attacks(rows: Array, m: float) -> Array:
+	var out: Array = []
+	for a in rows:
+		var row: Array = (a as Array).duplicate()
+		if row.size() > 2 and (row[2] is int or row[2] is float):
+			row[2] = int(round(float(row[2]) * m))
+		out.append(row)
+	return out
+
+
+static func attacks_of(kind: String, data: Dictionary = {}) -> Array:
 	if ATTACKS.has(kind):
 		return ATTACKS[kind]
-	var d: Dictionary = DDCard.get_card(kind)
+	var d: Dictionary = data if not data.is_empty() else DDCard.get_card(kind)
 	var dmg := int(d.get("dmg", 0))
 	var nm := String(ATTACK_NAMES.get(kind, "Attack"))
 	if DDCard.is_spell(kind):
@@ -596,6 +702,29 @@ static func attacks_of(kind: String) -> Array:
 			rows.append(["special", "Devour", int(dv["melee_dmg"]),
 				"at %d %%: +%d %% HP, rage, claws" % [int(float(dv["at_hp"]) * 100.0), int(float(dv["heal"]) * 100.0)]])
 		return rows
+	if d.has("scythe"):
+		# the Lich: the sweep from the data, then what his souls come back as
+		var sc: Dictionary = d["scythe"]
+		var so: Dictionary = d.get("souls", {})
+		var rows2 := [["melee", nm, dmg, "%.0f deg sweep, %.0f tiles; %d %% within %.0f" % [float(sc["arc_deg"]),
+			float(sc["length"]), int(float(sc["inner_mult"]) * 100.0), float(sc["inner"])]]]
+		if not so.is_empty():
+			rows2.append(["special", "Soul Harvest", 0, "on death: 1 %s per %d HP that died" % [
+				String(DDCard.get_card(String(so["unit"])).get("name", "")), int(so["per_hp"])]])
+		return rows2
+	if d.has("spray"):
+		var sp: Dictionary = d["spray"]
+		return [["ranged", nm, dmg, "every %.2f s for %.0f s, %.0f deg cone, %.1f tiles, +%d burn each" % [
+			float(d["interval"]), float(sp["time"]), float(sp["arc_deg"]), float(sp["length"]), int(sp["burn"])]]]
+	if d.has("punch"):
+		var pc: Dictionary = d["punch"]
+		return [["melee", nm, dmg, "%.1f s wind-up; %.0f tiles back, %.0f s stun, +%d burn" % [
+			float(pc["charge"]), float(pc["knock"]), float(pc["stun"]), int(pc["burn"])]]]
+	if d.has("gulp"):
+		# Ammit: the claws, then the swallow from the data
+		var gc: Dictionary = d["gulp"]
+		return [["melee", nm, dmg, "every %.1f s" % float(d.get("interval", 1.0))],
+			["special", "Devour", 0, "a troop under %d HP: flung up and swallowed, +%d HP" % [int(gc["below"]), int(gc["heal"])]]]
 	if d.has("ram"):
 		return [["special", "Ram", int((d["ram"] as Dictionary)["dmg"]), "first hit on each building"],
 			["melee", nm, dmg, "every %.1f s after the ram" % float(d.get("interval", 1.0))]]
@@ -674,9 +803,13 @@ static func _attack_chips_named(ci: CanvasItem, attacks: Array, r: Rect2, chip_r
 		var avail: float = float(col_end[c]) - nx - dw - (5.0 if dt != "" else 0.0)
 		var nm := String(a[1])
 		var nsz := fitted(font, nm, avail, maxf(chip_r * 1.4, 12.0 * s), 7.0)
-		nm = _clip(font, nm, avail, nsz)
 		var nw: float = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nsz).x
-		ci.draw_string(font, Vector2(nx, cy + float(nsz) * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nsz, _c(OUT))
+		if nw > avail:
+			# no room for the name: the icon and the damage say enough
+			nm = ""
+			nw = -4.0
+		else:
+			ci.draw_string(font, Vector2(nx, cy + float(nsz) * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, nsz, _c(OUT))
 		if dt != "":
 			# one column: damage at the right edge; two: right after the name
 			var dx: float = float(col_end[c]) - dw if cols == 1 else nx + nw + 4.0

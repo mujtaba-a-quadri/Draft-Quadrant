@@ -48,6 +48,9 @@ var seek: Node = null
 ## pierce, and it does not need a locked target.
 var first_hit := false
 var knock_tiles := 0.0
+## A lobbed shot's peak over its straight line, in tiles (the culverin's
+## ball): picture only, the ball lands where it was always going to.
+var arc_tiles := 0.0
 var tower_mult := 1.0
 var spell_blast := false
 
@@ -63,6 +66,7 @@ func setup(a: Node2D, f: Vector2, t: Vector2, tm: int, dm: float, sp: float, k: 
 	seek = payload.get("seek", null)
 	first_hit = bool(payload.get("first_hit", false))
 	knock_tiles = float(payload.get("knock", 0.0))
+	arc_tiles = float(payload.get("arc", 0.0))
 	tower_mult = float(payload.get("tower_mult", 1.0))
 	spell_blast = bool(payload.get("spell", false))
 	area = a
@@ -93,6 +97,16 @@ func setup(a: Node2D, f: Vector2, t: Vector2, tm: int, dm: float, sp: float, k: 
 	position = from
 
 
+## Drawn once per displayed frame, not once per physics tick (see unit.gd).
+var _redraw_due := false
+
+
+func _process(_delta: float) -> void:
+	if _redraw_due:
+		_redraw_due = false
+		queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
 	if done:
 		return
@@ -105,7 +119,7 @@ func _physics_process(delta: float) -> void:
 		_travel_out(delta)
 	else:
 		_travel_back(delta)
-	queue_redraw()
+	_redraw_due = true
 
 
 func _travel_out(delta: float) -> void:
@@ -217,6 +231,15 @@ func _impact() -> void:
 		area.damage_at_point(to, splash, dmg, team, tower_mult)
 		if burn > 0.0:
 			area.apply_burn_at(to, splash, burn, team)
+		if stun > 0.0:
+			# the shrimp's shockwave: everything in the splash is stunned
+			for e in area.enemy_units(team):
+				if not is_instance_valid(e) or e.dead or e.get("stunned") == null:
+					continue
+				if area.tiles_between(to, e.position) <= splash + float(e.get_radius_t()) * 0.5:
+					e.stunned = maxf(float(e.stunned), stun)
+		if kind == "snap":
+			area.spawn_splash_ring(to, splash * 0.5, team)
 		if poison > 0.0:
 			# same reach rule as the damage: the edge of a body counts
 			for e in area.enemy_entities(team):
@@ -237,6 +260,23 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, 7.0 * fl, Color(1.0, 0.45, 0.12, 0.55))
 		draw_circle(Vector2.ZERO, 4.0 * fl, Color(1.0, 0.75, 0.3))
 		draw_arc(Vector2.ZERO, 7.0 * fl, 0.0, TAU, 16, Color(1.0, 0.9, 0.55, 0.8), 1.5, true)
+		return
+	if kind == "cannonball":
+		# up in an arc: a shadow on the line, the ball over it
+		var f_arc: float = clampf(travel / leg, 0.0, 1.0)
+		var h_arc: float = arc_tiles * float(area.TILE) * 4.0 * f_arc * (1.0 - f_arc)
+		draw_circle(Vector2(0.0, 3.0), 5.0 * (1.0 - 0.4 * f_arc * (1.0 - f_arc) * 4.0), Color(0.05, 0.05, 0.08, 0.3))
+		draw_circle(Vector2(0.0, -h_arc), 6.0, DDArt.OUTLINE)
+		draw_circle(Vector2(0.0, -h_arc), 4.6, Color(0.24, 0.24, 0.28))
+		draw_circle(Vector2(-1.6, -h_arc - 1.6), 1.4, Color(0.7, 0.7, 0.75))
+		return
+	if kind == "snap":
+		# a cavitation bubble: a wobbling clear ball with a hot white core
+		var wob: float = 1.0 + 0.12 * sin(clock * 30.0)
+		draw_circle(Vector2.ZERO, 8.0 * wob, Color(0.75, 0.92, 1.0, 0.28))
+		draw_arc(Vector2.ZERO, 8.0 * wob, 0.0, TAU, 18, Color(0.9, 0.98, 1.0, 0.85), 1.6, true)
+		draw_circle(Vector2(-2.5, -2.5), 2.0, Color(1, 1, 1, 0.8))
+		draw_circle(Vector2.ZERO, 2.6 + 0.8 * sin(clock * 47.0), Color(1.0, 0.97, 0.8, 0.9))
 		return
 	if kind == "aphid":
 		draw_circle(Vector2.ZERO, 3.6, Color(0.96, 0.86, 0.52))

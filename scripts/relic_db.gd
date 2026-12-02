@@ -19,6 +19,7 @@ extends RefCounted
 ##   pearl                          arena._tick_pearl(): the Abyssal Pearl's cycle (bar ->
 ##                                  purse at 0 gold -> bar once spent -> armed again
 ##                                  when a first gold of your own comes in)
+##   hand_bonus                     arena.hand_cap(): the hand holds N more cards
 ##   king_mult                      tower.gd: the king tower's shots hit this much harder
 ##   fuel                           run_state.gd / reward_screen.gd: Fuel for the Fire
 ## `starter` relics belong to a commander and are never awarded; `placeholder`
@@ -64,6 +65,11 @@ const RELICS := {
 		"name": "Field Dressing",
 		"text": "Your commander heals 10 at the start of each fight.",
 		"start_heal": 10.0,
+	},
+	"satchel": {
+		"name": "Bottomless Satchel",
+		"text": "Your hand holds 1 more card.",
+		"hand_bonus": 1,
 	},
 	# the commanders' own, one each, from the start of a run
 	"fuel": {

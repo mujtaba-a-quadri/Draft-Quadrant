@@ -1623,6 +1623,7 @@ func _run_relic_checks() -> void:
 	Run.start(77)
 	Run.ability = "flame"
 	Run.relics = [Run.RELIC_DB.starter_for("flame")]
+	Run.skip_picks()
 	print("[run] starters: flame %s, shiesty %s, tentacle %s, drone %s" % [Run.RELIC_DB.starter_for("flame"),
 		Run.RELIC_DB.starter_for("shiesty"), Run.RELIC_DB.starter_for("tentacle"), Run.RELIC_DB.starter_for("drone")])
 	# fight 1 (regular) won: no relic yet; skip the card -> fueled
@@ -1643,10 +1644,25 @@ func _run_relic_checks() -> void:
 	print("[run] take two, remove %s: ok %s, deck %d -> %d, fueled now %s" % [gone, str(ok), deck_before, Run.deck.size(),
 		str(Run.fueled_now())])
 	Run.advance()
-	# fight 3 (the elite) won -> a relic
+	# fight 3 (an elite room on this run's map) won -> a relic
+	var el := _first_elite_room()
+	if el.y >= 0:
+		Run.pos = el
+		Run.floor_index = el.y
 	Run.report(0, 150.0)
 	print("[run] elite won: relic %s; relics %s" % [str(Run.last.get("relic", "-")), str(Run.relics)])
 	Run.stop()
+
+
+## The lowest elite room on the current run's map, or (-1, -1).
+func _first_elite_room() -> Vector2i:
+	for y in Run.ROWS:
+		var xs: Array = (Run.map[y] as Dictionary).keys()
+		xs.sort()
+		for x in xs:
+			if String(Run.map[y][x]["type"]) == "elite":
+				return Vector2i(int(x), y)
+	return Vector2i(-1, -1)
 
 
 ## A body for Laniakea to hit that neither walks nor hits back.
@@ -2462,9 +2478,9 @@ func _ph_side_tower(team: int) -> Node:
 func _phases_steps() -> void:
 	if _at(0.2):
 		var lens: Array = []
-		for f in Run.ACT.size():
-			var e: Dictionary = Run.ACT[f]
-			lens.append("%s %ds" % [String(e["name"]), int(arena.SINGLE_TIME + arena.SINGLE_STEP * Run.battles_before(f)) if String(e.get("type", "")) == "battle" else int(arena.ELITE_SINGLE)])
+		for f in 4:
+			lens.append("regular fight %d %ds" % [f + 1, int(arena.SINGLE_TIME + arena.SINGLE_STEP * f)])
+		lens.append("elite %ds" % int(arena.ELITE_SINGLE))
 		print("[%s] single gold per run fight: %s" % [scenario, ", ".join(lens)])
 		if scenario == "phaseelite":
 			arena.start_spider_encounter()
@@ -2562,20 +2578,24 @@ func _elitetime_steps() -> void:
 			if is_instance_valid(t) and int(t.team) == 0:
 				r.append("%s %.0f" % ["crown" if bool(t.crown) else "side", float(t.reach)])
 		print("[elitetime] team 0 tower reach: %s" % ", ".join(r))
-		var keep_seed: int = Run.run_seed
+		# each run seed's first elite room on its own map
 		var picks: Array = []
-		for sd in 10:
-			Run.run_seed = sd
-			var e: Dictionary = Run.encounter_at(2)
-			picks.append("%d:%s" % [sd, String(e.get("name", ""))])
 		var krakens := 0
+		var elites := 0
 		for sd in 200:
-			Run.run_seed = sd
-			if String(Run.encounter_at(2).get("elite", "")) == "kraken":
+			Run.start(sd)
+			var el := _first_elite_room()
+			if el.y < 0:
+				continue
+			var e: Dictionary = Run.encounter_at(el.y, el.x)
+			if sd < 10:
+				picks.append("%d:%s" % [sd, String(e.get("name", ""))])
+			elites += 1
+			if String(e.get("elite", "")) == "kraken":
 				krakens += 1
-		Run.run_seed = keep_seed
+		Run.stop()
 		print("[elitetime] elite fight by run seed: %s" % ", ".join(picks))
-		print("[elitetime] over 200 seeds: %d Kraken, %d Matriarch" % [krakens, 200 - krakens])
+		print("[elitetime] over %d seeds with an elite: %d Kraken, %d Matriarch" % [elites, krakens, elites - krakens])
 		arena.start_spider_encounter()
 		print("[elitetime] spider started: phases %s (expect 120 / 60 / 30), elite %s; name %s, pool %s poison every %s s" % [
 			str(arena.phase_lengths()), str(arena.elite_fight), DDCard.pretty("spider"),
@@ -2833,10 +2853,11 @@ func _dupes_steps() -> void:
 		print("[dupes] hand %s" % _dupes_ids())
 
 
-## The run loop, driven by script across scene reloads (run with --run=7
-## --bots=off): fight 1 is won with the commander cut to 180; fight 2 opens with
-## the commander still at 180 and the side towers full, and is won; fight 3 is
-## the spider elite, lost; the result screen then starts a fresh run.
+## The run's first fight, driven by script (run with --run=7 --bots=off): won
+## with the commander cut to 180, the reward screen up and Enter not skipping it,
+## a card picked. Since the map scene came in, continuing goes to the map
+## (scenes/run_map.tscn), so this scenario ends there; the map and the rooms
+## are checked by scripts/zz_run_check.gd's kind of test instead.
 func _run_steps() -> void:
 	var run = arena.get_node_or_null("/root/Run")
 	if run == null or not run.active:
@@ -4091,6 +4112,17 @@ func _rewardui_steps() -> void:
 	var rs: Node = arena.reward_screen
 	if rs == null or not is_instance_valid(rs):
 		return
+	if _at(1.9):
+		# Spoils of War first: click the raid, then their first card
+		print("[rewardui] opens on %s: relics %s, their deck %s" % [rs.phase, str(rs.relic_choices), str(rs.deck_choices)])
+		for at in [rs.raid_panel().get_center(), rs.steal_rect(0).get_center()]:
+			var pe := InputEventMouseButton.new()
+			pe.button_index = MOUSE_BUTTON_LEFT
+			pe.pressed = true
+			pe.position = at
+			pe.global_position = at
+			rs.get_viewport().push_input(pe, true)
+		print("[rewardui] raided: took %s, phase now %s" % [str(run.stolen), rs.phase])
 	if _at(2.2):
 		print("[rewardui] choices %s, screen size %s" % [str(rs.choices), str(rs.size)])
 		_reward_move(rs, rs.card_rect(1).get_center())

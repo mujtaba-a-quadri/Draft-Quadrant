@@ -181,6 +181,8 @@ func _aimed_pick() -> Node:
 	var targets: Array = arena.ability_targets(player)
 	if targets.is_empty():
 		return null
+	if String(arena.ability[player]) == "tentacle":
+		return _tentacle_victim() if _wants_tentacle() else null
 	if String(arena.ability[player]) == "flame":
 		var kill: Node = null
 		var kill_hp := 0.0
@@ -192,7 +194,8 @@ func _aimed_pick() -> Node:
 				if uhp <= float(arena.FLAME_BOLT_BURN) * 0.8 and uhp >= 12.0 and uhp > kill_hp:
 					kill = u
 					kill_hp = uhp
-			elif int(u.state) == DDUnit.S.ATTACK:
+			elif u is DDTower or int(u.state) == DDUnit.S.ATTACK:
+				# a friend that is fighting, or a tower of ours that is hurt
 				var missing: float = float(u.max_hp) - float(u.hp)
 				if missing >= heal_missing:
 					heal = u
@@ -225,8 +228,19 @@ func _aimed_pick() -> Node:
 	return best
 
 
+## The tentacle's pick: the healthiest enemy troop it can grab (no buildings).
+func _tentacle_victim() -> Node:
+	var best: Node = null
+	var best_hp := -1.0
+	for u in arena.ability_targets(player):
+		if float(u.hp) > best_hp:
+			best_hp = float(u.hp)
+			best = u
+	return best
+
+
 func _wants_tentacle() -> bool:
-	var victim: Node = arena._highest_hp_enemy_unit(player)
+	var victim: Node = _tentacle_victim()
 	if victim == null:
 		return false
 	var hp: float = float(victim.get("hp"))

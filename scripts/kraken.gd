@@ -356,6 +356,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		dead = true
+		arena.roster_ver += 1
 		arrows.clear()
 		orbs.clear()
 		for a in arms:

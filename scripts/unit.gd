@@ -84,6 +84,8 @@ var staff_to := 0.0
 ## pentagrams (scripts/pentagram.gd) every `every` seconds. cloak_t is the
 ## picture of the wind catching her cloak as they open.
 const PENTAGRAM := preload("res://scripts/pentagram.gd")
+const SOUL_RITE := preload("res://scripts/soul_rite.gd")
+const SPRITE_CACHE := preload("res://scripts/sprite_cache.gd")
 const BEAM_SHOW := 0.22
 const CLOAK_WIND := 1.0
 var beam := false
@@ -286,7 +288,33 @@ const NEEDLE_SHOW := 0.2
 var needle_t := 0.0
 var needle_from := 0.0
 var needle_to := 0.0
+## The Lich: a scythe swept through an arc (card_db "scythe"; the picture
+## reuses the cleave's swing_t / swing_from / swing_to), and the souls of every
+## unit that dies while he stands ("souls"): soul_hp is the HP that died, and
+## soul_wisps the ones still flying in to him (cosmetic: [from, age]).
+var scythe_cfg: Dictionary = {}
+var souls_cfg: Dictionary = {}
+var soul_hp := 0.0
+var soul_wisps: Array = []
+const WISP_FLY := 0.7
 ## Untargetable: the arena's enemy queries skip these (Penny mid-dodge).
+## the Wìkobòzowin moose: `gravity` (head down, then a pulse that pulls a cone
+## of troops in) and `kick` (one hind-leg kick at a melee attacker behind it)
+var gravity_cfg: Dictionary = {}
+var grav_cd := 0.0
+var grav_winding := false
+var grav_t := 0.0
+var grav_victim: Node = null
+var grav_dir := Vector2.RIGHT
+const GRAV_PULSE_SHOW := 0.45
+var grav_pulse_t := 0.0
+var kick_cfg: Dictionary = {}
+var kick_cd := 0.0
+var kick_foe: Node = null
+var kick_dir := Vector2.LEFT
+const KICK_SHOW := 0.3
+var kick_t := 0.0
+
 var untargetable := false
 var is_b := false
 var occupied_tiles: Array = []
@@ -318,12 +346,65 @@ var throw_dist := 0.0
 var combo_hits := 0
 
 var roll_cfg: Dictionary = {}
+## The Valkyrie (card_db "charge"): after `delay` s moving without a break the
+## horse charges at speed x speed_mult; charging, each enemy ground troop she
+## reaches ahead of her takes `lance` once (lanced: instance id -> true, cleared
+## when a charge starts), and her first blow on her target lands for `hit`.
+## Stopping, a stun or a shove ends it and the count starts again.
+var charge_cfg: Dictionary = {}
+## Pistol Shrimp (card_db "recoil"): each snap fires a splash bubble and
+## shoves the shrimp straight back from its target (`_snap`, `_recoil_room`).
+## snap_t is the picture only: the claw shut and the flash at its tip.
+var recoil_cfg: Dictionary = {}
+## Ammit (card_db "gulp"): a melee hit on a troop under `below` HP grabs it
+## instead (`_gulp`): `_tick_gulp` runs the bite, the fling, her regal sit and
+## the swallow on gulp_s (seconds into it, of gulp time); `_gulp_pose` turns
+## that into her picture. The victim is held + invincible + untargetable +
+## swallowed (out of separation) and drawn turning and shrinking in the air.
+## Bombardier Beetle (card_db "spray"): `_tick_spray` runs it. spray_phase 0
+## walking (the abdomen swinging back first), 1 aiming, 2 spraying, 3 resting;
+## spray_pose 0..1 is how far forward the abdomen is (the picture, and the
+## wait before it walks or sprays).
+var spray_cfg: Dictionary = {}
+var spray_phase := 0
+var spray_t := 0.0
+var spray_pulse := 0.0
+var spray_pose := 0.0
+var spray_dir := Vector2.RIGHT
+## Mantis Shrimp (card_db "punch"): the first _attack in reach starts the wind
+## up (punch_charging, atk_cd = charge), the next lands it. punch_t is the
+## picture of the blow.
+var punch_cfg: Dictionary = {}
+var punch_charging := false
+var punch_t := 0.0
+const PUNCH_SHOW := 0.3
+var gulp_cfg: Dictionary = {}
+var gulp_victim: Node = null
+var gulp_s := -1.0
+var gulp_from := Vector2.ZERO
+var gulp_z := 0
+## Set on a unit Ammit has in the air: arena.separate_units leaves it alone.
+var swallowed := false
+var snap_t := 0.0
+const SNAP_SHOW := 0.3
+var charging := false
+var charge_timer := 0.0
+var lanced := {}
+## cosmetic: how far into the charging pose the picture is (0..1)
+var charge_pose := 0.0
 var roll_level := 0
 var roll_timer := 0.0
 var trail_t := 0.0
 var moved_this_frame := false
 var has_projectile := false
 var deploy_timer := 0.0
+## The whole of this unit's landing (DEPLOY_DELAY, or the arena's longer
+## FORWARD_DEPLOY_DELAY for a play on or past the river): the drop-in picture
+## runs on it.
+var deploy_total := DEPLOY_DELAY
+## Still falling in (the stretched drop, FALL_TIME): left out of the enemy
+## lists (arena.enemy_units / enemy_entities), so nothing targets or hits it.
+var dropping := false
 var hurt_frames := 0
 var attack_stretch := 0.0
 var attack_dir := Vector2.RIGHT
@@ -351,6 +432,11 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 	if bool(d.get("flying_unit", false)):
 		flying = true
 	roll_cfg = d.get("roll", {})
+	charge_cfg = d.get("charge", {})
+	recoil_cfg = d.get("recoil", {})
+	gulp_cfg = d.get("gulp", {})
+	spray_cfg = d.get("spray", {})
+	punch_cfg = d.get("punch", {})
 	boom_cfg = d.get("boomerang", {})
 	curl_cfg = d.get("curl", {})
 	guard_cfg = d.get("guard", {})
@@ -396,13 +482,19 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 	troops_only = bool(d.get("troops_only", false))
 	dodge_cfg = d.get("dodge", {})
 	sword_cfg = d.get("greatsword", {})
+	scythe_cfg = d.get("scythe", {})
+	souls_cfg = d.get("souls", {})
 	needle_cfg = d.get("needle", {})
+	gravity_cfg = d.get("gravity", {})
+	kick_cfg = d.get("kick", {})
 	poison_hit = float(d.get("poison", 0.0))
 	footprint = d.get("footprint", [1, 1])
 	is_b = String(d.get("type", "troop")) == "building"
 	ground_speed = speed
 	ground_reach = reach
 	deploy_timer = DEPLOY_DELAY
+	deploy_total = DEPLOY_DELAY
+	dropping = true
 	state = S.IDLE if stationary else S.APPROACH
 	z_index = 5
 
@@ -427,6 +519,25 @@ func get_radius_t() -> float:
 	return radius_t
 
 
+## An upgraded card's body (arena.deploy, after spawning): its card's own
+## "upgrade" fields if it has them (DDCard.upgraded), else HP and damage times m.
+func apply_upgrade(m: float) -> void:
+	var own: Dictionary = DDCard.get_card(kind).get("upgrade", {})
+	if not own.is_empty():
+		for k in own:
+			if k == "hp":
+				var frac := hp / maxf(1.0, max_hp)
+				max_hp = float(own[k])
+				hp = max_hp * frac
+			elif get(k) != null:
+				set(k, own[k])
+		return
+	max_hp *= m
+	hp *= m
+	dmg *= m
+	burn_per_hit *= m
+
+
 # ------------------------------------------------------------------- primitives
 
 func apply_impulse(dir: Vector2, tiles: float, duration: float) -> void:
@@ -440,6 +551,9 @@ func apply_impulse(dir: Vector2, tiles: float, duration: float) -> void:
 	state = S.SLIDING
 	stunned = 0.0
 	atk_cd = maxf(atk_cd, duration)
+	# a shove breaks the moose's head-down wind-up
+	grav_winding = false
+	_end_charge()
 	if not roll_cfg.is_empty():
 		roll_level = 0
 		roll_timer = 0.0
@@ -500,6 +614,32 @@ func catch_projectile() -> void:
 		throw_cd = cooldown_per_tile * throw_dist
 
 
+## Drawn once per displayed frame, not once per physics tick: the tick only
+## marks it (_redraw_due) and _process asks for the redraw. When a slow frame
+## makes Godot run several ticks to catch up, a crowd is then still drawn once,
+## instead of once per tick, which made each frame slower still.
+## In a crowd the pose is also redrawn less often: past CROWD_STEP units on
+## the board every second frame, past twice that every third, the units taking
+## turns by instance id so the work is spread over the frames. Movement stays
+## smooth (the position moves without a redraw); only the pose animation steps
+## at 30 / 20 fps. A unit is always drawn on its first frame.
+const CROWD_STEP := 50
+var _redraw_due := false
+var _drawn_once := false
+
+
+func _process(_delta: float) -> void:
+	if not _redraw_due:
+		return
+	if _drawn_once:
+		var every: int = clampi(int(ceil(float(arena.units.size()) / float(CROWD_STEP))), 1, 3)
+		if every > 1 and (Engine.get_process_frames() + get_instance_id()) % every != 0:
+			return
+	_drawn_once = true
+	_redraw_due = false
+	queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
 	if dead:
 		if corpse_t > 0.0:
@@ -512,7 +652,7 @@ func _physics_process(delta: float) -> void:
 	if held:
 		# the male mantis while his mate is in the air: frozen where he stands
 		clock += delta
-		queue_redraw()
+		_redraw_due = true
 		return
 	moved_this_frame = false
 	clock += delta
@@ -544,8 +684,20 @@ func _physics_process(delta: float) -> void:
 	if regen_t > 0.0:
 		regen_t = maxf(0.0, regen_t - delta)
 		hp = minf(max_hp, hp + regen_rate * delta)
+	if gulp_s >= 0.0:
+		# Ammit with a meal in the air: nothing else (not a stun, not a shove)
+		# until it is down
+		_tick_gulp(delta)
+		_redraw_due = true
+		return
 	swing_t = maxf(0.0, swing_t - delta)
 	slam_t = maxf(0.0, slam_t - delta)
+	if not charge_cfg.is_empty():
+		charge_pose = move_toward(charge_pose, 1.0 if charging else 0.0, delta * 4.0)
+	if not soul_wisps.is_empty():
+		for w in soul_wisps:
+			w[1] = float(w[1]) + delta
+		soul_wisps = soul_wisps.filter(func(w): return float(w[1]) < WISP_FLY)
 	staff_anim_t = maxf(0.0, staff_anim_t - delta)
 	beam_t = maxf(0.0, beam_t - delta)
 	cloak_t = maxf(0.0, cloak_t - delta)
@@ -553,8 +705,12 @@ func _physics_process(delta: float) -> void:
 	poke_t = maxf(0.0, poke_t - delta)
 	stab_t = maxf(0.0, stab_t - delta)
 	ram_t = maxf(0.0, ram_t - delta)
+	snap_t = maxf(0.0, snap_t - delta)
+	punch_t = maxf(0.0, punch_t - delta)
 	chop_t = maxf(0.0, chop_t - delta)
 	puff_t = maxf(0.0, puff_t - delta)
+	grav_pulse_t = maxf(0.0, grav_pulse_t - delta)
+	kick_t = maxf(0.0, kick_t - delta)
 	shield_hit_t = maxf(0.0, shield_hit_t - delta)
 	if spear_away > 0.0:
 		# the spear comes back on the clock, whatever he is doing
@@ -574,7 +730,7 @@ func _physics_process(delta: float) -> void:
 	if devour_phase != 0:
 		# committed like a leap: stuns and shoves wait until she has eaten
 		_tick_devour(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if dash_phase != 0:
 		# a stun or a shove knocks her out of it; otherwise the dash runs to its end
@@ -583,24 +739,24 @@ func _physics_process(delta: float) -> void:
 			dash_victim = null
 		else:
 			_tick_dash(delta)
-			queue_redraw()
+			_redraw_due = true
 			return
 	if leaping:
 		# committed: once he is off the ground the slam is coming
 		_tick_leap(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if frog_leaping:
 		# the frog's leap is committed too: stuns and shoves wait for the landing
 		_tick_frog_leap(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if dodging or jumping:
 		if jumping:
 			_tick_jump(delta)
 		else:
 			_tick_dodge(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if lifetime > 0.0:
 		# Clash-Royale style decay: a building bleeds its whole HP bar away over
@@ -615,11 +771,15 @@ func _physics_process(delta: float) -> void:
 			_die()
 			return
 	if arena.match_over:
-		queue_redraw()
+		_redraw_due = true
 		return
+	if dropping and (rises or deploy_timer <= 0.0 or deploy_total - deploy_timer >= FALL_TIME):
+		# landed (or never dropped: a summon set down at once, a skeleton rising)
+		dropping = false
+		arena.roster_ver += 1
 	if deploy_timer > 0.0:
 		deploy_timer = maxf(0.0, deploy_timer - delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 
 	if not pack.is_empty() and _pack_leader() == self:
@@ -629,6 +789,14 @@ func _physics_process(delta: float) -> void:
 
 	if stunned > 0.0:
 		stunned = maxf(0.0, stunned - delta)
+		# a stun breaks the Valkyrie's charge too
+		_end_charge()
+		# and a beetle's spray, and a mantis shrimp's wind-up
+		if spray_phase != 0:
+			spray_phase = 0
+		punch_charging = false
+		# and the moose's head-down wind-up: no pulse
+		grav_winding = false
 		# a stun breaks Slate's charge: he starts again from a standstill
 		if not roll_cfg.is_empty() and (roll_level > 0 or roll_timer > 0.0):
 			roll_level = 0
@@ -644,7 +812,7 @@ func _physics_process(delta: float) -> void:
 			if kind == "dragon" and hp <= max_hp * 0.5 and hp > 0.0:
 				_take_off()
 			state = S.IDLE if stationary else S.APPROACH
-		queue_redraw()
+		_redraw_due = true
 		return
 
 	if knock_time > 0.0:
@@ -653,11 +821,13 @@ func _physics_process(delta: float) -> void:
 		if knock_time <= 0.0:
 			knock_vel = Vector2.ZERO
 			state = S.IDLE if stationary else S.APPROACH
-		queue_redraw()
+		_redraw_due = true
 		return
 
 	atk_cd = maxf(0.0, atk_cd - delta)
 	throw_cd = maxf(0.0, throw_cd - delta)
+	grav_cd = maxf(0.0, grav_cd - delta)
+	kick_cd = maxf(0.0, kick_cd - delta)
 
 	if burn_pulse > 0.0:
 		burn_pulse = maxf(0.0, burn_pulse - delta * 1.7)
@@ -682,7 +852,7 @@ func _physics_process(delta: float) -> void:
 
 	if not devour_cfg.is_empty() and not devoured and _mate_ready_to_eat():
 		_start_devour()
-		queue_redraw()
+		_redraw_due = true
 		return
 
 	if not summon_cfg.is_empty():
@@ -709,7 +879,7 @@ func _physics_process(delta: float) -> void:
 		if curled:
 			state = S.IDLE
 			target = null
-			queue_redraw()
+			_redraw_due = true
 			return
 
 	# a balled-up hedgehog holds its ground while anything is inside thorn reach;
@@ -719,7 +889,7 @@ func _physics_process(delta: float) -> void:
 			curled = false
 		else:
 			state = S.IDLE
-			queue_redraw()
+			_redraw_due = true
 			return
 
 	if kind == "dragon" and not flying and hp <= max_hp * 0.5 and hp > 0.0:
@@ -746,7 +916,7 @@ func _physics_process(delta: float) -> void:
 				# fly to the spot where the fire, not the body, lands on the target
 				var want: Vector2 = target.position - Vector2(facing * DRAGON_FIRE_AHEAD, DRAGON_FIRE_BELOW) * arena.TILE
 				_move(delta, want)
-		queue_redraw()
+		_redraw_due = true
 		return
 	elif atk_cd <= 0.0:
 		var cand: Node = _acquire()
@@ -762,7 +932,7 @@ func _physics_process(delta: float) -> void:
 		target = arena.nearest_enemy_tower(team, position)
 	if target == null:
 		state = S.IDLE if stationary else S.APPROACH
-		queue_redraw()
+		_redraw_due = true
 		return
 
 	var gap: float = arena.gap_between(position, target.position, radius_t, float(target.get_radius_t()))
@@ -774,7 +944,7 @@ func _physics_process(delta: float) -> void:
 			state = S.APPROACH
 			if takeoff_t <= 0.0:
 				dive_dist0 = maxf(1.0, position.distance_to(target.position))
-			queue_redraw()
+			_redraw_due = true
 			return
 		if gap <= reach:
 			_burst()
@@ -782,54 +952,64 @@ func _physics_process(delta: float) -> void:
 		state = S.APPROACH
 		speed = ground_speed * float(kamikaze_cfg.get("speed_mult", 1.0))
 		_move(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if phase2:
 		if gap <= 0.35:
 			_explode()
 			return
 		_move(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if stationary:
 		state = S.IDLE
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not dodge_cfg.is_empty() and bool(dodge_cfg.get("air_first", false)) and _tick_penny_air(delta):
-		queue_redraw()
+		_redraw_due = true
+		return
+	if not kick_cfg.is_empty() and _tick_kick():
+		_redraw_due = true
+		return
+	if not gravity_cfg.is_empty() and _tick_gravity(delta):
+		_redraw_due = true
 		return
 	if not sword_cfg.is_empty():
 		# Laniakea picks his own target and his own swing every tick
 		_tick_greatsword(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not needle_cfg.is_empty():
 		_tick_needle(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not staff_cfg.is_empty():
 		_tick_staff(delta, gap)
-		queue_redraw()
+		_redraw_due = true
+		return
+	if not spray_cfg.is_empty():
+		_tick_spray(delta, gap)
+		_redraw_due = true
 		return
 	if not frog_cfg.is_empty():
 		_tick_frog(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not spear_cfg.is_empty() and _try_throw():
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not pack.is_empty():
 		_tick_wolf(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not trail_cfg.is_empty():
 		_tick_ant(delta)
-		queue_redraw()
+		_redraw_due = true
 		return
 	if not curl_cfg.is_empty() and not curled and gap <= reach:
 		# a hedgehog has no jab: getting into reach is the cue to ball up
 		_curl()
-		queue_redraw()
+		_redraw_due = true
 		return
 	if gap <= reach:
 		state = S.ATTACK
@@ -838,9 +1018,72 @@ func _physics_process(delta: float) -> void:
 		state = S.IDLE
 	else:
 		state = S.APPROACH
+		# out of reach: a wind-up is lost
+		punch_charging = false
 		_move(delta)
 		_tick_roll(delta)
-	queue_redraw()
+		_tick_charge(delta)
+	_redraw_due = true
+
+
+## The Valkyrie on the move: the count to the charge, then the lance through
+## every enemy ground troop she reaches ahead of her. A tick spent not moving
+## (blocked, waiting, attacking) ends the charge and restarts the count.
+func _tick_charge(delta: float) -> void:
+	if charge_cfg.is_empty():
+		return
+	if not moved_this_frame:
+		_end_charge()
+		return
+	if not charging:
+		charge_timer += delta
+		if charge_timer >= float(charge_cfg["delay"]) - 0.0001:
+			charging = true
+			lanced.clear()
+			speed = ground_speed * float(charge_cfg["speed_mult"])
+		return
+	var ahead := Vector2(facing, 0.0)
+	if target != null and is_instance_valid(target):
+		var to: Vector2 = target.position - position
+		if to.length() > 0.01:
+			ahead = to.normalized()
+	for e in arena.enemy_units(team):
+		if not is_instance_valid(e) or e.dead or e.get("flying") == true or e.is_building():
+			continue
+		var id: int = e.get_instance_id()
+		if lanced.has(id):
+			continue
+		if (e.position - position).dot(ahead) <= 0.0:
+			continue
+		if arena.gap_between(position, e.position, radius_t, float(e.get_radius_t())) > float(charge_cfg["reach"]):
+			continue
+		lanced[id] = true
+		_mark_attack()
+		e.take_damage(float(charge_cfg["lance"]), position, self)
+
+
+## Picture only: how far round the Valkyrie's overhead twirl is, in turns, or
+## -1 for none. Walking up to the charge she twirls twice over its `delay`;
+## at a building, once between blows, starting after the strike has shown.
+func _valk_twirl() -> float:
+	if charging or charge_pose > 0.05:
+		return -1.0
+	if state == S.ATTACK and interval > 0.0:
+		var since: float = 1.0 - clampf(atk_cd / interval, 0.0, 1.0)
+		if since < 0.2:
+			return -1.0
+		return (since - 0.2) / 0.8
+	if state == S.APPROACH and charge_timer > 0.0:
+		return clampf(charge_timer / float(charge_cfg["delay"]), 0.0, 1.0) * 2.0
+	return -1.0
+
+
+func _end_charge() -> void:
+	if charge_cfg.is_empty() or (not charging and charge_timer <= 0.0):
+		return
+	charging = false
+	charge_timer = 0.0
+	speed = ground_speed
 
 
 func _move(delta: float, at: Vector2 = Vector2.INF) -> void:
@@ -890,6 +1133,12 @@ func _attack() -> void:
 	if not boom_cfg.is_empty():
 		_attack_fu()
 		return
+	if not scythe_cfg.is_empty():
+		_reap()
+		return
+	if not punch_cfg.is_empty():
+		_attack_punch()
+		return
 	if not chicken_cfg.is_empty():
 		_attack_chicken()
 		return
@@ -905,6 +1154,9 @@ func _attack() -> void:
 	if shoots != "":
 		_mark_attack()
 		atk_cd = interval
+		if not recoil_cfg.is_empty():
+			_snap()
+			return
 		arena.spawn_projectile(position, target.position, team, dmg, 0.0, shoots,
 			get_instance_id(), "bolt", false, self, 950.0, target, shoot_payload)
 		return
@@ -923,12 +1175,21 @@ func _attack() -> void:
 			arena.shake(2.5)
 		else:
 			chop_t = CHOP_SHOW
+	if not charge_cfg.is_empty():
+		# she arrives at a gallop: the first blow is the charge's
+		if charging:
+			hit_dmg = float(charge_cfg["hit"])
+			arena.shake(2.5)
+		_end_charge()
 	if not roll_cfg.is_empty() and roll_level > 0:
 		hit_dmg = dmg * (1.0 + float(roll_cfg["damage_bonus"]) * float(roll_level))
 		roll_level = 0
 		roll_timer = 0.0
 		speed = ground_speed
 	_mark_attack()
+	if not gulp_cfg.is_empty() and _can_gulp(target):
+		_gulp(target)
+		return
 	if kind == "mantis":
 		claw_t = CLAW_SHOW
 	if whip:
@@ -959,6 +1220,328 @@ func _attack() -> void:
 			_begin_dodge()
 
 
+## The Bombardier Beetle, every tick it is not stunned or shoved. Walking, it
+## first swings its abdomen back if it is forward. In reach it swings it
+## forward (`aim`), then sprays for `time` s: a pulse every `interval` s hits
+## and burns everything on the ground in the cone, and the spray pushes it
+## back `push` tiles in all. Then `rest` s, and again if anything is still in
+## reach; if nothing is, back to walking.
+func _tick_spray(delta: float, gap: float) -> void:
+	var swing: float = delta / maxf(0.05, float(spray_cfg.get("aim", 0.3)))
+	var in_reach: bool = target != null and is_instance_valid(target) and gap <= reach
+	if in_reach and absf(target.position.x - position.x) > 1.0 and spray_phase != 2:
+		facing = signf(target.position.x - position.x)
+	match spray_phase:
+		0:
+			if in_reach:
+				spray_phase = 1
+			elif spray_pose > 0.0:
+				# the abdomen swings back before it walks
+				spray_pose = maxf(0.0, spray_pose - swing)
+				state = S.IDLE
+				return
+			else:
+				state = S.APPROACH
+				_move(delta)
+				return
+		3:
+			state = S.ATTACK
+			spray_t += delta
+			if not in_reach:
+				spray_phase = 0
+				return
+			if spray_t < float(spray_cfg.get("rest", 1.0)):
+				return
+			spray_phase = 1
+	if spray_phase == 1:
+		state = S.ATTACK
+		spray_pose = minf(1.0, spray_pose + swing)
+		if spray_pose >= 1.0:
+			spray_phase = 2
+			spray_t = 0.0
+			spray_pulse = 0.0
+			spray_dir = (target.position - position).normalized() if in_reach else Vector2(facing, 0.0)
+		return
+	# spraying: it keeps the cone on its target while it has one in reach
+	state = S.ATTACK
+	if in_reach and target.position.distance_to(position) > 1.0:
+		spray_dir = (target.position - position).normalized()
+	spray_t += delta
+	spray_pulse -= delta
+	if spray_pulse <= 0.0:
+		spray_pulse += interval
+		_spray_pulse()
+	var total: float = maxf(0.1, float(spray_cfg.get("time", 2.0)))
+	var step: float = float(spray_cfg.get("push", 0.5)) / total * delta
+	if step > 0.0 and _recoil_room(-spray_dir, step) >= step * 0.99:
+		position -= spray_dir * step * float(arena.TILE)
+	if spray_t >= total:
+		spray_phase = 3
+		spray_t = 0.0
+
+
+## One pulse of the spray: dmg and burn to everything on the ground in the cone.
+func _spray_pulse() -> void:
+	_mark_attack()
+	var half: float = deg_to_rad(float(spray_cfg.get("arc_deg", 36.0))) * 0.5
+	var length: float = float(spray_cfg.get("length", 2.5))
+	for e in arena.enemy_entities(team):
+		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
+			continue
+		var to: Vector2 = e.position - position
+		var d: float = arena.tiles_between(position, e.position)
+		# edge to edge, the way reach is measured
+		if arena.gap_between(position, e.position, radius_t, float(e.get_radius_t())) > length:
+			continue
+		if d > 0.3 and absf(spray_dir.angle_to(to)) > half + atan2(float(e.get_radius_t()), maxf(d, 0.1)):
+			continue
+		e.take_damage(dmg, position, self)
+		if is_instance_valid(e) and not e.dead and e.has_method("apply_burn"):
+			e.apply_burn(float(spray_cfg.get("burn", 3.0)))
+
+
+## The Mantis Shrimp: wind up, then the blow. The punch knocks a troop back,
+## stuns it and burns it; a building or tower only takes the hit and the burn.
+func _attack_punch() -> void:
+	if absf(target.position.x - position.x) > 1.0:
+		facing = signf(target.position.x - position.x)
+	if not punch_charging:
+		punch_charging = true
+		atk_cd = float(punch_cfg.get("charge", 1.5))
+		return
+	punch_charging = false
+	atk_cd = interval
+	_mark_attack()
+	punch_t = PUNCH_SHOW
+	var hit_at: Vector2 = target.position
+	var dir: Vector2 = target.position - position
+	target.take_damage(dmg, position, self)
+	if is_instance_valid(target) and not target.dead:
+		if target is DDUnit and not target.is_building():
+			target.apply_impulse(dir if dir.length() > 0.5 else Vector2(facing, 0.0),
+				float(punch_cfg.get("knock", 2.0)), float(punch_cfg.get("knock_time", 0.3)))
+			# after the shove, which clears stuns
+			target.stunned = maxf(float(target.stunned), float(punch_cfg.get("stun", 1.0)))
+		if target.has_method("apply_burn"):
+			target.apply_burn(float(punch_cfg.get("burn", 10.0)))
+	arena.spawn_splash_ring(hit_at, 0.6, team)
+	arena.shake(1.6)
+
+
+## How far into the wind-up (0..1) the Mantis Shrimp is, or 0.
+func punch_wind() -> float:
+	if not punch_charging:
+		return 0.0
+	return clampf(1.0 - atk_cd / maxf(0.1, float(punch_cfg.get("charge", 1.5))), 0.0, 1.0)
+
+
+## The beetle's spray, picture only: a boiling mist in the cone and droplets
+## streaking out of the tip, flickering with the clock.
+func _draw_spray(px: float) -> void:
+	var tip: Vector2 = DDArt.bombardier_nozzle(px, facing, 1.0)
+	var local_dir := Vector2(spray_dir.x, spray_dir.y)
+	var half: float = deg_to_rad(float(spray_cfg.get("arc_deg", 36.0))) * 0.5
+	var length: float = float(spray_cfg.get("length", 2.5)) * float(arena.TILE)
+	var a0: float = local_dir.angle()
+	var mist := PackedVector2Array([tip])
+	for i in 9:
+		var a: float = a0 - half + 2.0 * half * float(i) / 8.0
+		mist.append(tip + Vector2.from_angle(a) * length * (0.9 + 0.08 * sin(clock * 23.0 + float(i))))
+	draw_colored_polygon(mist, Color(0.82, 0.92, 1.0, 0.22))
+	for i in 14:
+		var seed_f: float = float(i) * 1.7
+		var a: float = a0 + half * sin(seed_f * 3.1 + clock * 9.0)
+		var run: float = fmod(clock * 3.2 + seed_f * 0.23, 1.0)
+		var p0: Vector2 = tip + Vector2.from_angle(a) * length * run
+		var p1: Vector2 = p0 + Vector2.from_angle(a) * px * 0.55
+		draw_line(p0, p1, Color(0.95, 0.98, 1.0, 0.75 * (1.0 - run)), maxf(1.0, px * 0.07), true)
+	draw_circle(tip, px * 0.18, Color(1.0, 1.0, 1.0, 0.7))
+
+
+## Can Ammit swallow `u` whole? A troop (not a building or tower) still in
+## play with less than `below` HP.
+func _can_gulp(u: Node) -> bool:
+	if u == null or not is_instance_valid(u) or not (u is DDUnit):
+		return false
+	if u.dead or u.invincible or u.is_building() or u.get("flying") == true:
+		return false
+	return float(u.hp) < float(gulp_cfg.get("below", 100.0))
+
+
+## A longer landing (the arena's forward deploy): the drop-in plays as usual
+## and it stands there for the rest of `seconds`.
+func set_deploy_time(seconds: float) -> void:
+	deploy_timer = seconds
+	deploy_total = seconds
+
+
+## Ammit's grab: the troop is out of the fight from the bite on (held, can't
+## be hurt or targeted), and she starts the fling.
+func _gulp(u: Node) -> void:
+	gulp_victim = u
+	gulp_s = 0.0
+	gulp_from = u.position
+	gulp_z = u.z_index
+	u.held = true
+	u.invincible = true
+	u.untargetable = true
+	u.swallowed = true
+	u.z_index = 40
+	arena.roster_ver += 1
+	if absf(u.position.x - position.x) > 1.0:
+		facing = signf(u.position.x - position.x)
+	arena.shake(1.2)
+
+
+## The gulp's beats, as fractions of gulp time: the bite, then the fling (the
+## victim up and back down into her mouth), and her pose on the way.
+const GULP_BITE := 0.13
+const GULP_LAND := 0.82
+
+
+## Smooth 0..1 between fractions a and b.
+static func _beat(k: float, a: float, b: float) -> float:
+	return smoothstep(a, b, k)
+
+
+## Her picture through a gulp (k = 0..1): the frills flare on the bite and fold
+## once it is up; she sits up as it flies, turns her head to the sky, opens
+## wide and snaps shut as it falls in, then settles back down.
+func _gulp_pose(k: float) -> Dictionary:
+	var gape := 0.0
+	if k < GULP_BITE:
+		gape = sin(k / GULP_BITE * PI)
+	elif k < GULP_LAND:
+		gape = _beat(k, 0.6, 0.7)
+	else:
+		gape = 1.0 - _beat(k, GULP_LAND, GULP_LAND + 0.04)
+	return {
+		"gape": gape,
+		"frill": _beat(k, 0.0, 0.03) * (1.0 - _beat(k, 0.3, 0.43)),
+		"sit": _beat(k, GULP_BITE, 0.3) * (1.0 - _beat(k, 0.87, 1.0)),
+		"tilt": maxf(_gulp_toss(k), _beat(k, 0.43, 0.6) * (1.0 - _beat(k, 0.87, 1.0))),
+	}
+
+
+## The yeet: as she lets go her head whips up (fast, almost to the sky) and
+## comes back down more slowly while the meal sails off.
+func _gulp_toss(k: float) -> float:
+	var up_at := GULP_BITE - 0.03
+	var top := GULP_BITE + 0.02
+	if k < up_at or k > 0.3:
+		return 0.0
+	if k < top:
+		return 0.85 * ease((k - up_at) / (top - up_at), 0.4)
+	return 0.85 * (1.0 - _beat(k, top, 0.3))
+
+
+func _tick_gulp(delta: float) -> void:
+	var total: float = maxf(0.3, float(gulp_cfg.get("time", 1.9)))
+	var was: float = gulp_s / total
+	gulp_s += delta
+	var k: float = clampf(gulp_s / total, 0.0, 1.0)
+	var u: Node = gulp_victim
+	var live: bool = u != null and is_instance_valid(u) and not u.dead
+	if live and was < GULP_LAND:
+		# up from where it was bitten and down into her open mouth, turning
+		# over and shrinking to half on the way
+		var fl: float = clampf((k - GULP_BITE) / (GULP_LAND - GULP_BITE), 0.0, 1.0)
+		var pz := _gulp_pose(GULP_LAND)
+		var mouth: Vector2 = position + DDArt.ammit_mouth(radius_t * arena.TILE, facing,
+			float(pz["sit"]), float(pz["tilt"]))
+		var h: float = float(gulp_cfg.get("height", 2.2)) * float(arena.TILE) * 4.0 * fl * (1.0 - fl)
+		u.position = gulp_from.lerp(mouth, fl) + Vector2(0.0, -h)
+		u.rotation = PI * fl * facing
+		u.scale = Vector2.ONE * lerpf(1.0, 0.5, fl)
+		u.queue_redraw()
+		if k >= GULP_LAND:
+			_swallow(u)
+	if k >= 1.0:
+		gulp_s = -1.0
+		gulp_victim = null
+		target = null
+		state = S.APPROACH
+		atk_cd = maxf(atk_cd, 0.2)
+
+
+## The snap: the troop dies outright (its own death runs as usual: souls,
+## drones, summons on death, from where she stands) and she heals.
+func _swallow(u: Node) -> void:
+	var eaten: float = maxf(0.0, float(u.hp))
+	u.position = position
+	u.visible = false
+	u.invincible = false
+	u.held = false
+	u.last_attacker = self
+	u.last_from = position
+	u.hp = 0.0
+	if arena.show_damage():
+		arena.spawn_damage_text(position + Vector2(0.0, -radius_t * arena.TILE - 8.0), eaten, Color(1.0, 0.45, 0.45))
+	u._die()
+	hp = minf(max_hp, hp + float(gulp_cfg.get("heal", 15.0)))
+	arena.shake(2.0)
+
+
+## Ammit dies (or the gulp is otherwise cut off) with a meal in the air: it
+## drops back where it was bitten, whole, and fights on.
+func _drop_gulp() -> void:
+	var u: Node = gulp_victim
+	gulp_victim = null
+	gulp_s = -1.0
+	if u == null or not is_instance_valid(u) or u.dead:
+		return
+	u.held = false
+	u.invincible = false
+	u.untargetable = false
+	u.swallowed = false
+	u.rotation = 0.0
+	u.scale = Vector2.ONE
+	u.z_index = gulp_z
+	u.position = gulp_from
+	arena.roster_ver += 1
+
+
+## The Pistol Shrimp's snap: a bubble that follows the target and bursts in a
+## splash (stunning, via the payload), then the kick shoves the shrimp back
+## along the line from its target. The kick stops short of the river, a
+## building or the board's edge, so a shrimp with its back to a wall just
+## stays put.
+func _snap() -> void:
+	if absf(target.position.x - position.x) > 1.0:
+		facing = signf(target.position.x - position.x)
+	var pay: Dictionary = shoot_payload.duplicate()
+	if bool(recoil_cfg.get("seek", true)):
+		pay["seek"] = target
+	arena.reserve_damage(get_instance_id(), target, dmg)
+	arena.spawn_projectile(position, target.position, team, dmg, splash, shoots,
+		get_instance_id(), "bolt", false, self, float(recoil_cfg.get("shot_speed", 620.0)), null, pay)
+	snap_t = SNAP_SHOW
+	var away: Vector2 = position - target.position
+	if away.length() < 0.5:
+		away = Vector2(0.0, 1.0 if team == 0 else -1.0)
+	var tiles := _recoil_room(away, float(recoil_cfg.get("tiles", 1.0)))
+	if tiles > 0.05:
+		var whole := float(recoil_cfg.get("tiles", 1.0))
+		apply_impulse(away, tiles, float(recoil_cfg.get("time", 0.2)) * tiles / whole)
+
+
+## How far (up to `tiles`) the shrimp can be kicked along `dir` before it
+## would leave the board, enter the river or run into a building.
+func _recoil_room(dir: Vector2, tiles: float) -> float:
+	var step := 0.2
+	var n := int(ceilf(tiles / step))
+	var ok := 0.0
+	var br: Rect2 = arena.board_rect()
+	for i in range(1, n + 1):
+		var d: float = minf(tiles, float(i) * step)
+		var p: Vector2 = position + dir.normalized() * d * float(arena.TILE)
+		var t: Vector2i = arena.tile_of(p)
+		if not br.has_point(p) or not arena.valid_tile(t) or arena.is_water(t) or arena.building_at(t) != null:
+			break
+		ok = d
+	return ok
+
+
 ## Burn tint walks red → orange → yellow across its ticks; the tick that ends
 ## the burn flashes white.
 static func burn_color(ticks: int, max_ticks: int) -> Color:
@@ -983,6 +1566,7 @@ func _begin_dodge() -> void:
 	swipes = 0
 	dodging = true
 	untargetable = true
+	arena.roster_ver += 1
 	invincible = true
 	dodge_t = 0.0
 	atk_cd = 0.0
@@ -1075,6 +1659,7 @@ func _end_dash() -> void:
 	carrying = false
 	jump_victim = null
 	untargetable = false
+	arena.roster_ver += 1
 	invincible = false
 	atk_cd = float(dodge_cfg.get("air_leap_cd", 0.0)) if jump_air else 0.0
 	jump_air = false
@@ -1282,6 +1867,65 @@ func _cleave() -> void:
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_impulse"):
 			e.apply_impulse(off.normalized() if d > 0.01 else dir, push, push_time)
 	arena.shake(1.2)
+
+
+## The Lich's scythe: a sweep through arc_deg centred on the target, out to
+## `length` tiles, turned from the board's middle toward its edge like the
+## cleave. Everything it crosses (flyers too, if he hits air) takes the hit,
+## but the blade bites with its edge: a body whose near side is within `inner`
+## tiles of him takes only inner_mult of it. The target always takes the hit.
+func _reap() -> void:
+	var to: Vector2 = target.position - position
+	var dir: Vector2 = to.normalized() if to.length() > 0.01 else Vector2(facing, 0.0)
+	if absf(dir.x) > 0.05:
+		facing = signf(dir.x)
+	_mark_attack()
+	atk_cd = interval
+	var half: float = deg_to_rad(float(scythe_cfg["arc_deg"])) * 0.5
+	var len_t: float = float(scythe_cfg["length"])
+	var mid: float = dir.angle()
+	var centre: Vector2 = arena.board_rect().get_center()
+	var len_px: float = len_t * float(arena.TILE)
+	var end_plus: Vector2 = position + Vector2.from_angle(mid + half) * len_px
+	var end_minus: Vector2 = position + Vector2.from_angle(mid - half) * len_px
+	var turn := 1.0 if end_minus.distance_to(centre) <= end_plus.distance_to(centre) else -1.0
+	swing_from = mid - half * turn
+	swing_to = mid + half * turn
+	swing_t = SWING_SHOW
+	var primary: Node = target
+	for e in arena.enemy_entities(team).duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		if e.get("flying") == true and not hits_air:
+			continue
+		var off: Vector2 = e.position - position
+		var d: float = off.length() / float(arena.TILE)
+		var er: float = float(e.get_radius_t())
+		if e != primary:
+			if d > len_t + radius_t + er:
+				continue
+			if d > 0.01 and absf(angle_difference(mid, off.angle())) > half:
+				continue
+		var near_side: float = maxf(0.0, d - er - radius_t)
+		var hit: float = dmg * (float(scythe_cfg["inner_mult"]) if near_side < float(scythe_cfg["inner"]) else 1.0)
+		e.take_damage(hit, position, self)
+	arena.shake(1.0)
+
+
+## A unit died while this Lich stands: its HP is banked, and its soul is drawn
+## flying in to him.
+func take_soul(from_unit: Node) -> void:
+	if dead or souls_cfg.is_empty():
+		return
+	soul_hp += float(from_unit.get("max_hp"))
+	soul_wisps.append([from_unit.position, 0.0])
+
+
+## How many skeletons his souls are worth right now (capped at "most").
+func soul_count() -> int:
+	if souls_cfg.is_empty():
+		return 0
+	return mini(int(floor(soul_hp / float(souls_cfg["per_hp"]) + 0.0001)), int(souls_cfg.get("most", 52)))
 
 
 ## The air swing, part one: jump at the flyer. The landing spot is fixed when he
@@ -1581,6 +2225,183 @@ func _needle_combo() -> void:
 
 
 ## Giants (the dragon) shrug off the shove: they take the hit and stay planted.
+## The moose's gravity, every tick it is free to act. Ready, with an enemy troop
+## min - max tiles off (centre to centre), it stops and lowers its antlers at it
+## for `windup` s, then pulses (_gravity_pulse). True while it is busy with it.
+func _tick_gravity(delta: float) -> bool:
+	if grav_winding:
+		grav_t += delta
+		state = S.IDLE
+		if grav_victim != null and is_instance_valid(grav_victim) and not grav_victim.dead:
+			var to: Vector2 = grav_victim.position - position
+			if to.length() > 1.0:
+				grav_dir = to.normalized()
+		if absf(grav_dir.x) > 0.05:
+			facing = signf(grav_dir.x)
+		if grav_t >= float(gravity_cfg["windup"]):
+			grav_winding = false
+			_gravity_pulse()
+		return true
+	if grav_cd > 0.0:
+		return false
+	var prey: Node = _gravity_prey()
+	if prey == null:
+		return false
+	grav_winding = true
+	grav_t = 0.0
+	grav_victim = prey
+	grav_dir = (prey.position - position).normalized()
+	if absf(grav_dir.x) > 0.05:
+		facing = signf(grav_dir.x)
+	state = S.IDLE
+	return true
+
+
+## Something the antlers can drag: an enemy troop (ground or air, never a
+## building or a giant) inside the min - max band. The nearest one.
+func _gravity_prey() -> Node:
+	var best: Node = null
+	var best_d := INF
+	for e in arena.enemy_units(team):
+		if not _pullable(e):
+			continue
+		var d: float = arena.tiles_between(position, e.position)
+		if d < float(gravity_cfg["min"]) or d > float(gravity_cfg["max"]):
+			continue
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
+func _pullable(e: Node) -> bool:
+	if e == null or not is_instance_valid(e) or e.dead:
+		return false
+	if not e.has_method("apply_impulse") or e.is_building() or e.is_tower():
+		return false
+	return not _is_giant(e)
+
+
+## The pulse: the troop it lowered its head at, and every other pullable enemy in
+## a cone_deg cone centred on it (out to max + 0.5 tiles), is dragged straight
+## toward the moose by up to `pull` tiles, never past its own body.
+func _gravity_pulse() -> void:
+	grav_cd = float(gravity_cfg["cooldown"])
+	grav_pulse_t = GRAV_PULSE_SHOW
+	var half: float = deg_to_rad(float(gravity_cfg["cone_deg"])) * 0.5
+	var limit: float = float(gravity_cfg["max"]) + 0.5
+	var pull: float = float(gravity_cfg["pull"])
+	var pulled := 0
+	for e in arena.enemy_units(team).duplicate():
+		if not _pullable(e):
+			continue
+		var to: Vector2 = e.position - position
+		var d: float = to.length() / float(arena.TILE)
+		if d < 0.01 or d > limit:
+			continue
+		if e != grav_victim and absf(grav_dir.angle_to(to)) > half:
+			continue
+		var room: float = d - radius_t - float(e.get_radius_t()) - 0.1
+		var tiles := minf(pull, room)
+		if tiles <= 0.05:
+			continue
+		e.apply_impulse(-to.normalized(), tiles, float(gravity_cfg["pull_time"]))
+		pulled += 1
+	grav_victim = null
+	if pulled > 0:
+		arena.shake(1.5)
+
+
+## The gravity in board space. Wind-up: a faint cone toward the troop, filling as
+## the pulse comes due. Pulse: purple arcs across the cone that rush in from the
+## far end to the antlers, the way everything in it is being dragged.
+func _draw_gravity() -> void:
+	var tile := float(arena.TILE)
+	var half: float = deg_to_rad(float(gravity_cfg["cone_deg"])) * 0.5
+	var far: float = (float(gravity_cfg["max"]) + 0.5) * tile
+	var ang: float = grav_dir.angle()
+	var purple := Color(0.66, 0.44, 1.0)
+	if grav_winding:
+		var w: float = clampf(grav_t / maxf(0.05, float(gravity_cfg["windup"])), 0.0, 1.0)
+		var cone := PackedVector2Array([Vector2.ZERO])
+		for i in 9:
+			var a := lerpf(ang - half, ang + half, float(i) / 8.0)
+			cone.append(Vector2.from_angle(a) * far)
+		draw_colored_polygon(cone, Color(purple.r, purple.g, purple.b, 0.1 + 0.12 * w))
+		return
+	var k: float = 1.0 - grav_pulse_t / GRAV_PULSE_SHOW
+	for j in 3:
+		var p: float = clampf(k * 1.4 - float(j) * 0.2, 0.0, 1.0)
+		if p <= 0.0 or p >= 1.0:
+			continue
+		var rad: float = lerpf(far, radius_t * tile, ease(p, 1.6))
+		draw_arc(Vector2.ZERO, rad, ang - half, ang + half, 14,
+			Color(purple.r, purple.g, purple.b, 0.85 * (1.0 - p)), 3.0, true)
+
+
+## A melee blow from behind while the moose is busy with something else earns
+## the attacker one kick (taken out of turn, _tick_kick).
+func _kick_check(from: Vector2, attacker: Node) -> void:
+	if kick_cd > 0.0 or kick_foe != null:
+		return
+	if attacker == null or not is_instance_valid(attacker) or attacker == self or attacker == target:
+		return
+	if not attacker.has_method("apply_impulse") or attacker.is_tower() or attacker.is_building():
+		return
+	if attacker.get("flying") == true or int(attacker.team) == team:
+		return
+	if from.distance_to(attacker.position) > 1.0:
+		# a projectile: hit from range
+		return
+	var r = attacker.get("reach")
+	if r == null or float(r) >= float(kick_cfg["melee"]):
+		return
+	var ahead := Vector2(facing, 0.0)
+	if target != null and is_instance_valid(target):
+		var tt: Vector2 = target.position - position
+		if tt.length() > 1.0:
+			ahead = tt.normalized()
+	var back: Vector2 = attacker.position - position
+	if back.length() < 0.01:
+		return
+	# behind: more than 110 degrees off where it is looking
+	if back.normalized().dot(ahead) > -0.34:
+		return
+	kick_foe = attacker
+
+
+## The kick itself, as soon as the moose is free to act: stronger than the stomp,
+## a stun and a shove straight back. The kick is its attack; then it goes back to
+## its target.
+func _tick_kick() -> bool:
+	if kick_foe == null:
+		return false
+	var foe: Node = kick_foe
+	kick_foe = null
+	if not is_instance_valid(foe) or foe.dead:
+		return false
+	var gap: float = arena.gap_between(position, foe.position, radius_t, float(foe.get_radius_t()))
+	if gap > float(kick_cfg["reach"]):
+		return false
+	var dir: Vector2 = foe.position - position
+	if dir.length() < 0.01:
+		dir = Vector2(-facing, 0.0)
+	dir = dir.normalized()
+	kick_dir = dir
+	kick_t = KICK_SHOW
+	kick_cd = float(kick_cfg["cooldown"])
+	atk_cd = maxf(atk_cd, interval * 0.5)
+	state = S.ATTACK
+	foe.take_damage(float(kick_cfg["dmg"]), position, self)
+	if is_instance_valid(foe) and not foe.dead:
+		foe.apply_impulse(dir, float(kick_cfg["push"]), 0.25)
+		# the impulse clears stuns, so the stun goes on after it
+		if foe.get("stunned") != null:
+			foe.stunned = maxf(float(foe.stunned), float(kick_cfg["stun"]))
+	arena.shake(1.2)
+	return true
+
+
 func _is_giant(node: Node) -> bool:
 	if node == null or not is_instance_valid(node):
 		return false
@@ -1876,6 +2697,7 @@ func lose_head(seconds: float) -> void:
 	if dead:
 		return
 	dead = true
+	arena.roster_ver += 1
 	hp = 0.0
 	held = false
 	invincible = false
@@ -2689,6 +3511,8 @@ func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 		_guard_hit(from, attacker)
 	if not wool_cfg.is_empty() and hp > 0.0:
 		_wool_hit(from, attacker)
+	if not kick_cfg.is_empty() and hp > 0.0:
+		_kick_check(from, attacker)
 	if not staff_cfg.is_empty() and not rage_used and hp > 0.0 and hp < max_hp * float(staff_cfg["rage_hp"]):
 		_enter_rage()
 	if kind == "alchemist" and not phase2 and hp > 0.0 and hp <= max_hp * 0.5:
@@ -2750,6 +3574,7 @@ func hit_by_hero(amount: float, stun_seconds: float) -> void:
 func _enter_phase2() -> void:
 	phase2 = true
 	team = 1 - team
+	arena.roster_ver += 1
 	speed *= 2.4
 	aggro = 99.0
 	atk_cd = 0.0
@@ -2776,6 +3601,9 @@ func _die() -> void:
 	if dead:
 		return
 	dead = true
+	arena.roster_ver += 1
+	if gulp_victim != null:
+		_drop_gulp()
 	if drone_team >= 0:
 		_burst_parasite()
 	if devour_phase == 1 and mate != null and is_instance_valid(mate):
@@ -2836,6 +3664,18 @@ func _die() -> void:
 				dir = Vector2(0, -1)
 			dir = dir.normalized()
 		arena.spawn_boulder(position, dir, team)
+	# the Lich lets his souls go: they fly out into a circle (and a pentagram)
+	# around where he fell and stand up as skeletons
+	if not souls_cfg.is_empty():
+		var n := soul_count()
+		if n > 0:
+			var rite: Node2D = SOUL_RITE.new()
+			rite.setup(arena, team, String(souls_cfg["unit"]), position, n, souls_cfg)
+			arena.add_child(rite)
+			arena.banner_flash("%d souls leave the %s" % [n, DDCard.pretty(String(kind))])
+	# every unit that dies gives its soul to any Lich standing, either side
+	if not is_building():
+		arena.soul_released(self)
 	# mini confetti in the card's accent and the owner's colour
 	arena.spawn_unit_confetti(position, kind, team, radius_t)
 	arena.unregister(self)
@@ -2900,12 +3740,12 @@ func _draw() -> void:
 	var drop := 0.0
 	if deploy_timer > 0.0 and rises:
 		# climbing up out of the pentagram: starts flat and sunk, ends standing
-		var rf: float = clampf((DEPLOY_DELAY - deploy_timer) / DEPLOY_DELAY, 0.0, 1.0)
+		var rf: float = clampf((deploy_total - deploy_timer) / deploy_total, 0.0, 1.0)
 		sy = lerpf(0.15, 1.0, ease(rf, 0.5))
 		sx = lerpf(1.3, 1.0, rf)
 		drop = px * 0.8 * (1.0 - rf)
 	elif deploy_timer > 0.0:
-		var e := DEPLOY_DELAY - deploy_timer
+		var e := deploy_total - deploy_timer
 		if e < FALL_TIME:
 			var ff := e / FALL_TIME
 			sy = lerpf(2.6, 1.0, ff)
@@ -2983,12 +3823,31 @@ func _draw() -> void:
 		if state == S.ATTACK and interval > 0.0:
 			rake = clampf(1.0 - (interval - atk_cd) / 0.25, 0.0, 1.0)
 		DDArt.lizard_brawler(self, px, facing, clock, rake, ink)
+	elif kind == "moose":
+		# picture only: head down through the wind-up and the pulse, the front
+		# legs rising as the next stomp comes due, the hind legs out on a kick
+		var mhead := 0.0
+		if grav_winding:
+			mhead = clampf(grav_t / 0.2, 0.0, 1.0)
+		elif grav_pulse_t > 0.0:
+			mhead = grav_pulse_t / GRAV_PULSE_SHOW
+		var mrear := 0.0
+		if state == S.ATTACK and interval > 0.0 and kick_t <= 0.0 and not grav_winding:
+			mrear = clampf((1.0 - atk_cd / interval - 0.4) / 0.6, 0.0, 1.0)
+		DDArt.moose(self, px, facing, clock, {"walk": moved_this_frame, "head": mhead, "rear": mrear,
+			"kick": kick_t / KICK_SHOW, "glow": maxf(mhead, grav_pulse_t / GRAV_PULSE_SHOW)}, ink)
 	elif kind == "elf":
 		# picture only: the string comes back as the next shot comes due
 		var pull := 0.0
 		if state == S.ATTACK and interval > 0.0:
 			pull = clampf(1.0 - atk_cd / interval, 0.0, 1.0)
 		DDArt.elf_archer(self, px, facing, clock, pull, ink)
+	elif kind == "archibald":
+		# picture only: the bowstring comes back as the next shot comes due
+		var pull_a := 0.0
+		if state == S.ATTACK and interval > 0.0:
+			pull_a = clampf(1.0 - atk_cd / interval, 0.0, 1.0)
+		DDArt.archibald(self, px, facing, clock, pull_a, ink)
 	elif kind == "mantis" or kind == "mantisf":
 		if rage_t > 0.0:
 			var mp: float = 0.5 + 0.5 * sin(clock * 14.0)
@@ -3027,6 +3886,51 @@ func _draw() -> void:
 		DDArt.dragon(self, px, facing, clock, flying, 0.0, ink)
 		if flying:
 			_draw_maw_flame(px)
+	elif kind == "valkyrie":
+		# a walk until the charge, then the horse stretches out and the lance
+		# comes down; a hit drives the lance on
+		DDArt.valkyrie(self, px, facing, clock, {"run": state == S.APPROACH, "charge": charge_pose,
+			"strike": attack_stretch / ATTACK_STRETCH, "twirl": _valk_twirl()}, ink, arena.team_color(int(team)))
+	elif kind == "ammit":
+		# a prowl while she walks, a rake on each claw hit; through a gulp, the
+		# bite, the regal sit and the swallow (_gulp_pose)
+		var gp: Dictionary = {}
+		if gulp_s >= 0.0:
+			gp = _gulp_pose(clampf(gulp_s / maxf(0.3, float(gulp_cfg.get("time", 1.9))), 0.0, 1.0))
+		else:
+			gp = {"walk": state == S.APPROACH and moved_this_frame, "rake": attack_stretch / ATTACK_STRETCH}
+		DDArt.ammit(self, px, facing, clock, gp, ink)
+	elif kind == "beetle":
+		# the abdomen swung forward under the legs; the spray out of its tip
+		DDArt.bombardier(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"aim": spray_pose}, ink)
+		if spray_phase == 2:
+			_draw_spray(px)
+	elif kind == "culverin":
+		var fire := -1.0
+		if snap_t > 0.0:
+			fire = 1.0 - snap_t / SNAP_SHOW
+		DDArt.culverin_goblin(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"fire": fire, "reload": clampf(atk_cd / maxf(0.1, interval), 0.0, 1.0) if snap_t <= 0.0 else 0.0,
+			"kick": knock_time > 0.0}, ink)
+	elif kind == "mantisshrimp":
+		DDArt.mantis_shrimp(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"wind": punch_wind(), "punch": punch_t / PUNCH_SHOW}, ink)
+	elif kind == "shrimp":
+		# the claw cocked open, slammed shut on a snap (the flash at its tip)
+		var snap := -1.0
+		if snap_t > 0.0:
+			snap = 1.0 - snap_t / SNAP_SHOW
+		DDArt.pistol_shrimp(self, px, facing, clock, {"snap": snap,
+			"walk": state == S.APPROACH and moved_this_frame, "kick": knock_time > 0.0}, ink)
+	elif kind == "lich":
+		# the scythe in his hands, or out of them while the sweep is drawn below;
+		# his banked souls circle him
+		DDArt.lich(self, px, facing, clock, swing_t > 0.0, ink)
+		var orbit := mini(soul_count(), 8)
+		for i in orbit:
+			var oa: float = clock * 1.6 + TAU * float(i) / float(maxi(1, orbit))
+			DDArt.soul_wisp(self, Vector2(cos(oa) * px * 1.25, sin(oa) * px * 0.5 - px * 0.3), px * 0.16, clock + float(i))
 	elif kind == "laniakea":
 		# sword on his back, overhead in the leap, or out of his hands mid-swing
 		# (the swing itself is drawn below, in board space)
@@ -3094,6 +3998,15 @@ func _draw() -> void:
 					left = clampf(position.distance_to(target.position) / dive_dist0, 0.0, 1.0)
 				copts = {"pose": 2, "lift": climb * left}
 		DDArt.rooster(self, px, facing, clock, copts, ink)
+	elif SPRITE_CACHE.handles(kind) and not flying:
+		# a swarm summon: its pre-drawn pose (sprite_cache.gd), or the vector art
+		# while that pose is still being drawn
+		var pose: Array = arena.sprite_cache().pose(kind, px, facing, clock, ink)
+		if pose.is_empty():
+			DDArt.creature(self, kind, px, facing, clock, 0.0, phase2, ink, flying)
+		else:
+			var hs: float = float(pose[2])
+			draw_texture_rect(pose[0], Rect2(-hs, -hs, hs * 2.0, hs * 2.0), false)
 	else:
 		DDArt.creature(self, kind, px, facing, clock, 0.0, phase2, ink, flying)
 	if regen_t > 0.0:
@@ -3126,9 +4039,26 @@ func _draw() -> void:
 	if hurt_frames > 0:
 		draw_circle(Vector2.ZERO, px * 1.0, Color(1.0, 0.55, 0.72, 0.62))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not gravity_cfg.is_empty() and (grav_winding or grav_pulse_t > 0.0):
+		_draw_gravity()
 	if poison > 0.0:
 		DDArt.poison_badge(self, Vector2(-px - 4.0, -px - 4.0 - lift), poison, poison_timer / POISON_PERIOD)
-	if swing_t > 0.0:
+	for w in soul_wisps:
+		# a soul on its way in from where its body fell
+		var wf: float = clampf(float(w[1]) / WISP_FLY, 0.0, 1.0)
+		var wfrom: Vector2 = (w[0] as Vector2) - position
+		var wat: Vector2 = wfrom.lerp(Vector2.ZERO, ease(wf, 0.6)) + Vector2(0.0, -sin(wf * PI) * px * 1.5)
+		DDArt.soul_wisp(self, wat, px * 0.2 * (1.0 - wf * 0.4), clock + float(w[1]))
+	if swing_t > 0.0 and not scythe_cfg.is_empty():
+		# the reaping sweep: the scythe rakes the arc, a pale wake behind the blade
+		var rf: float = 1.0 - swing_t / SWING_SHOW
+		var rang: float = lerpf(swing_from, swing_to, ease(rf, 0.5))
+		var pole_px: float = float(scythe_cfg["length"]) * float(arena.TILE)
+		draw_arc(Vector2.ZERO, pole_px * 0.85, swing_from, rang, 28,
+			Color(0.75, 1.0, 0.85, 0.3 * (1.0 - rf * 0.6)), pole_px * 0.3, true)
+		var ralong := Vector2.from_angle(rang)
+		DDArt.reaper_scythe(self, ralong * px * 0.5, ralong * pole_px, signf(swing_to - swing_from), px * 0.9, ink)
+	elif swing_t > 0.0:
 		# the cleave: the blade sweeps the arc and leaves a fading wake behind it
 		var sf: float = 1.0 - swing_t / SWING_SHOW
 		var ang: float = lerpf(swing_from, swing_to, ease(sf, 0.5))
@@ -3223,16 +4153,15 @@ func _draw() -> void:
 			draw_line(Vector2(-facing * px * 0.9, y), Vector2(-facing * (px * 0.9 + length), y), col, 2.0, true)
 		if roll_level >= 2:
 			draw_arc(Vector2.ZERO, px * 1.25, 0.0, TAU, 24, Color(1.0, 0.8, 0.45, 0.35), 2.0, true)
-	if stunned > 0.0:
+	if stunned > 0.0 and not swallowed:
 		for i in 3:
 			var a := clock * 4.0 + float(i) * TAU / 3.0
 			draw_circle(Vector2(cos(a), sin(a)) * px * 0.9 + Vector2(0, -px - 16.0 - lift), 3.0, Color(1.0, 0.9, 0.35))
-	if hp < max_hp or hp > max_hp or not staff_cfg.is_empty() or rage_t > 0.0:
+	# in Ammit's grab (swallowed) it is a meal, not a fighter: no bars over it
+	if (hp < max_hp or hp > max_hp or not staff_cfg.is_empty() or rage_t > 0.0) and not swallowed:
 		var w: float = px * 2.2
-		var y2: float = -px - 10.0 - lift
-		if not staff_cfg.is_empty():
-			# his bars sit above the staff
-			y2 -= px * 0.5
+		# under the feet (a flyer's, up in the air with it)
+		var y2: float = px * 1.1 + 2.0 - lift
 		draw_rect(Rect2(-w * 0.5, y2, w, 5.0), Color(0.08, 0.07, 0.1, 0.85), true)
 		var frac := clampf(hp / max_hp, 0.0, 1.0)
 		var col2 := Color(0.45, 0.9, 0.55) if team == 0 else Color(0.95, 0.45, 0.45)
@@ -3249,10 +4178,10 @@ func _draw() -> void:
 			# her rage: a red line under the bar, draining with the time left
 			draw_rect(Rect2(-w * 0.5, y2 + 6.0, w * rage_t / float(devour_cfg["rage_time"]), 1.5),
 				Color(1.0, 0.2, 0.15), true)
-	if not shield_cfg.is_empty() and shield_hp > 0.0 and shield_hp < float(shield_cfg["hp"]):
-		# a dented shield: its own bar, steel grey, just above where the HP bar sits
+	if not shield_cfg.is_empty() and shield_hp > 0.0 and shield_hp < float(shield_cfg["hp"]) and not swallowed:
+		# a dented shield: its own bar, steel grey, just under where the HP bar sits
 		var sw: float = px * 2.2
-		var shy: float = -px - 16.0 - lift
+		var shy: float = px * 1.1 + 8.0 - lift
 		draw_rect(Rect2(-sw * 0.5, shy, sw, 4.0), Color(0.08, 0.07, 0.1, 0.85), true)
 		draw_rect(Rect2(-sw * 0.5 + 1.0, shy + 1.0, (sw - 2.0) * shield_hp / float(shield_cfg["hp"]), 2.0),
 			Color(0.78, 0.8, 0.86), true)

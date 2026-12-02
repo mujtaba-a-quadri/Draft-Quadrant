@@ -88,6 +88,8 @@ static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: f
 			nekomancer(ci, r, facing, t, {}, ink_col)
 		"ratbones":
 			ratbones(ci, r, facing, t, ink_col)
+		"raptorbones":
+			raptorbones(ci, r, facing, t, ink_col)
 		"gilgamesh":
 			gilgamesh(ci, r, facing, t, {}, ink_col)
 		"enkidu":
@@ -110,6 +112,22 @@ static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: f
 			parasite(ci, r, facing, t, 4, ink_col)
 		"elf":
 			elf_archer(ci, r, facing, t, 0.0, ink_col)
+		"archibald":
+			archibald(ci, r, facing, t, 0.0, ink_col)
+		"lich":
+			lich(ci, r, facing, t, false, ink_col)
+		"ammit":
+			# long and low: a size up so she fills the card's art box
+			ammit(ci, r * 1.2, facing, t, {}, ink_col)
+		"beetle":
+			bombardier(ci, r * 1.15, facing, t, {}, ink_col)
+		"culverin":
+			culverin_goblin(ci, r * 0.95, facing, t, {}, ink_col)
+		"mantisshrimp":
+			mantis_shrimp(ci, r * 1.1, facing, t, {}, ink_col)
+		"shrimp":
+			# long and low: a size up so it fills the card's art box
+			pistol_shrimp(ci, r * 1.25, facing, t, {}, ink_col)
 		"militia":
 			militia(ci, r, facing, t, 0.0, ink_col)
 		"brawler":
@@ -141,6 +159,8 @@ static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: f
 			_pen(ci, r, t, facing)
 		"troll":
 			troll(ci, r, facing, t, 0.45, ink_col)
+		"moose":
+			moose(ci, r, facing, t, {}, ink_col)
 		"laniakea":
 			laniakea(ci, r, facing, t, 0, ink_col)
 		"femme":
@@ -508,13 +528,19 @@ static func _fu(ci: CanvasItem, r: float, t: float, facing: float) -> void:
 ## (seconds since he scooped Shiesty up).
 static func commander(ci: CanvasItem, kind: String, r: float, t: float, ready: bool, team_col: Color, flip: bool = false, pose: Dictionary = {}) -> void:
 	if kind == "tentacle":
-		_jelly(ci, r, t, ready, team_col, flip)
+		_jelly(ci, r, t, ready, team_col, flip, bool(pose.get("asleep", false)))
 	elif kind == "flame":
 		flammenmeister(ci, r, t, ready, team_col, pose)
 	elif kind == "drone":
 		man_mantis(ci, r, t, ready, team_col, pose)
 	else:
 		_goblin_commander(ci, r, t, ready, team_col, pose)
+
+
+## A shut eye: a lid line curving down at its middle ("‿"), w wide. Every
+## commander draws its eyes this way under half HP (pose "asleep").
+static func closed_eye(ci: CanvasItem, c: Vector2, w: float, col: Color, thick: float) -> void:
+	ci.draw_arc(c + Vector2(0, -w * 0.35), w * 0.5, 0.25, PI - 0.25, 10, col, thick, true)
 
 
 ## How long a commander's pointing arm stays out after an aimed cast.
@@ -590,6 +616,9 @@ static func flammenmeister(ci: CanvasItem, r: float, t: float, ready: bool, team
 	ellipse(ci, head, r * 0.3, r * 0.34, skin, 1.8)
 	for s in [-1.0, 1.0]:
 		var e := head + Vector2(s * r * 0.12 + r * 0.03 * f, r * 0.02)
+		if bool(pose.get("asleep", false)):
+			closed_eye(ci, e, r * 0.15, Color(0.7, 0.25, 0.08), maxf(1.2, r * 0.03))
+			continue
 		poly(ci, PackedVector2Array([e + Vector2(-r * 0.08, -r * 0.02 * s), e + Vector2(r * 0.08, r * 0.02 * s),
 			e + Vector2(0, r * 0.03)]), Color(0.9, 0.3, 0.1), 0.0)
 	ci.draw_line(head + Vector2(-r * 0.06, r * 0.2), head + Vector2(r * 0.06, r * 0.2), Color(0.7, 0.3, 0.1), 1.6, true)
@@ -640,11 +669,15 @@ static func _feeler(ci: CanvasItem, base: Vector2, ang: float, length: float, t:
 		ci.draw_line(tip, tip + prong, col, w * 0.45, true)
 
 
-## Two big round goggle eyes side by side, ringed.
-static func _goggles(ci: CanvasItem, c: Vector2, r: float, f: float, lit: Color) -> void:
+## Two big round goggle eyes side by side, ringed. `shut`: lids down over them.
+static func _goggles(ci: CanvasItem, c: Vector2, r: float, f: float, lit: Color, shut := false) -> void:
 	for s in [-1.0, 1.0]:
 		var e: Vector2 = c + Vector2(s * r * 1.05 + r * 0.2 * f, 0.0)
 		circle(ci, e, r, MANTIS_RED_DARK, 1.4)
+		if shut:
+			ci.draw_circle(e, r * 0.72, MANTIS_RED)
+			closed_eye(ci, e + Vector2(0, r * 0.1), r * 1.1, Color(0.3, 0.06, 0.04), maxf(1.2, r * 0.16))
+			continue
 		ci.draw_circle(e, r * 0.72, lit)
 		ci.draw_circle(e + Vector2(r * 0.15 * f, 0.0), r * 0.3, Color(0.3, 0.06, 0.04))
 		ci.draw_circle(e + Vector2(-r * 0.25, -r * 0.3), r * 0.16, Color(1, 1, 1, 0.85))
@@ -719,7 +752,7 @@ static func man_mantis(ci: CanvasItem, r: float, t: float, ready: bool, team_col
 	var lit: Color = team_col.lightened(0.3) if ready else MANTIS_GOGGLE
 	if ready:
 		ci.draw_circle(head + Vector2(0, r * 0.04), r * 0.45, Color(team_col.r, team_col.g, team_col.b, 0.2))
-	_goggles(ci, head + Vector2(0, r * 0.04), r * 0.13, f, lit)
+	_goggles(ci, head + Vector2(0, r * 0.04), r * 0.13, f, lit, bool(pose.get("asleep", false)))
 	ci.draw_line(head + Vector2(-r * 0.05 + r * 0.06 * f, r * 0.24), head + Vector2(r * 0.06 + r * 0.06 * f, r * 0.24),
 		MANTIS_RED_DARK, 1.6, true)
 	ink = keep
@@ -828,12 +861,21 @@ static func parasite(ci: CanvasItem, r: float, facing: float, t: float, stage: i
 	ink = keep
 
 
-static func _jelly(ci: CanvasItem, r: float, t: float, ready: bool, team_col: Color, flip: bool = false) -> void:
+static func _jelly(ci: CanvasItem, r: float, t: float, ready: bool, team_col: Color, flip: bool = false,
+		asleep := false) -> void:
 	var core := Color(0.55, 0.35, 0.95).lerp(team_col, 0.45 if not ready else 0.75)
 	var rim := Color(0.8, 0.55, 1.0) if not ready else Color(0.7, 0.9, 1.0)
 	for i in 4:
 		ci.draw_circle(Vector2(0, -r * 0.5), r * (0.95 - float(i) * 0.16), Color(core.r, core.g, core.b, 0.13 + float(i) * 0.05))
 	ci.draw_circle(Vector2(0, -r * 0.5), r * 0.38, Color(1, 1, 1, 0.85))
+	if asleep:
+		# its one great eye, shut: the white core lidded over, lashes down
+		ci.draw_circle(Vector2(0, -r * 0.5), r * 0.38, Color(core.r, core.g, core.b, 0.75))
+		closed_eye(ci, Vector2(0, -r * 0.48), r * 0.5, Color(0.25, 0.12, 0.4), maxf(1.5, r * 0.06))
+		for k in 3:
+			var la := 0.6 + 0.95 * float(k)
+			var lp := Vector2(0, -r * 0.565) + Vector2(cos(la), sin(la)) * r * 0.25
+			ci.draw_line(lp, lp + Vector2(cos(la), sin(la)) * r * 0.1, Color(0.25, 0.12, 0.4), maxf(1.0, r * 0.03), true)
 	ci.draw_arc(Vector2(0, -r * 0.5), r * 0.7, 0.0, TAU, 28, rim, 2.0, true)
 	# crown tendrils
 	for i in 7:
@@ -997,11 +1039,15 @@ static func _goblin_commander(ci: CanvasItem, r: float, t: float, ready: bool, t
 	var eye := Color(0.1, 0.1, 0.12) if not ready else team_col.lightened(0.15)
 	if ready:
 		ci.draw_circle(head + Vector2(0, -r * 0.06), r * 0.42, Color(team_col.r, team_col.g, team_col.b, 0.18))
+	var shut := bool(pose.get("asleep", false))
 	for s in [-1.0, 1.0]:
 		var e := head + Vector2(s * r * 0.17 + r * 0.03 * f, -r * 0.08)
-		ci.draw_circle(e, r * 0.085, eye)
+		if shut:
+			closed_eye(ci, e, r * 0.2, Color(0.1, 0.1, 0.12), maxf(1.4, r * 0.045))
+		else:
+			ci.draw_circle(e, r * 0.085, eye)
 		ci.draw_line(e + Vector2(-s * r * 0.14, -r * 0.05), e + Vector2(s * r * 0.12, -r * 0.16), skin_dark, r * 0.07, true)
-		if ready:
+		if ready and not shut:
 			for k in 3:
 				var fl := Vector2(e.x + sin(t * 9.0 + float(k)) * r * 0.05, e.y - r * (0.16 + 0.1 * float(k)))
 				ci.draw_circle(fl, r * (0.07 - 0.018 * float(k)), Color(team_col.r, team_col.g, team_col.b, 0.8 - 0.2 * float(k)))
@@ -1098,6 +1144,20 @@ static func _relic_glyph(ci: CanvasItem, id: String, c: Vector2, s: float, t: fl
 			ci.draw_circle(c, s * 0.85, Color(0.95, 0.94, 0.9))
 			ci.draw_rect(Rect2(c + Vector2(-s * 0.18, -s * 0.6), Vector2(s * 0.36, s * 1.2)), Color(0.85, 0.15, 0.15))
 			ci.draw_rect(Rect2(c + Vector2(-s * 0.6, -s * 0.18), Vector2(s * 1.2, s * 0.36)), Color(0.85, 0.15, 0.15))
+		"satchel":
+			# a leather bag, flap down, with a card sticking out of the top
+			var leather := Color(0.55, 0.34, 0.18)
+			var cd := PackedVector2Array()
+			for v in [Vector2(-0.18, -0.95), Vector2(0.32, -0.85), Vector2(0.22, -0.1), Vector2(-0.28, -0.2)]:
+				cd.append(c + v * s)
+			poly(ci, cd, Color(0.95, 0.95, 0.9), 1.2)
+			ci.draw_line(c + Vector2(-0.08, -0.72) * s, c + Vector2(0.2, -0.66) * s, Color(0.85, 0.15, 0.15), maxf(1.0, s * 0.08), true)
+			poly(ci, PackedVector2Array([c + Vector2(-0.8, -0.3) * s, c + Vector2(0.8, -0.3) * s,
+				c + Vector2(0.7, 0.85) * s, c + Vector2(-0.7, 0.85) * s]), leather, 1.4)
+			poly(ci, PackedVector2Array([c + Vector2(-0.82, -0.32) * s, c + Vector2(0.82, -0.32) * s,
+				c + Vector2(0.55, 0.25) * s, c + Vector2(0.0, 0.38) * s, c + Vector2(-0.55, 0.25) * s]),
+				leather.darkened(0.25), 1.2)
+			ci.draw_circle(c + Vector2(0.0, 0.3) * s, s * 0.11, gold)
 		"fuel":
 			flame_tongue(ci, c + Vector2(0, s * 0.7), c + Vector2(0, -s * 0.95), s * 0.55, t, 1.0)
 		"warhorn":
@@ -1189,9 +1249,13 @@ static func pearl(ci: CanvasItem, c: Vector2, r: float) -> void:
 ## `stroke` is the rim's width as a fraction of `h`; `mark` scales the dots and
 ## the stem's width (a narrow glyph needs them bolder to read at all).
 ## `foot` is where the feet end (0.5 = the bottom of the `h` box; more runs the
-## legs on further, as a letter's descender would).
+## legs on further, as a letter's descender would). `ends` shapes the apex and
+## the feet: "round", "flat" (cut level, to sit among a typeface's letters) or
+## "sharp" (drawn to points).
+## `one_dot` keeps only the base-side dot and runs the stem toward the apex:
+## turned apex-down (rot PI) the mark is a plain i.
 static func warning_glyph(ci: CanvasItem, c: Vector2, h: float, fill: Color, ink_col: Color,
-		rot: float = 0.0, spread: float = 0.6, stroke: float = 0.085, mark: float = 1.0, foot: float = 0.5) -> void:
+		rot: float = 0.0, spread: float = 0.6, stroke: float = 0.085, mark: float = 1.0, foot: float = 0.5, ends := "round", one_dot := false) -> void:
 	var at := func(x: float, y: float) -> Vector2: return c + Vector2(x, y).rotated(rot) * h
 	var t: float = stroke * h
 	var apex_y := -0.5
@@ -1205,22 +1269,57 @@ static func warning_glyph(ci: CanvasItem, c: Vector2, h: float, fill: Color, ink
 	var fl: Vector2 = at.call(-fw, foot_y)
 	var fr: Vector2 = at.call(fw, foot_y)
 	ci.draw_colored_polygon(PackedVector2Array([apex, br, bl]), fill)
-	# legs apex -> feet, then the crossbar; round joints and ends
-	for seg in [[apex, fl], [apex, fr], [bl, br]]:
-		ci.draw_line(seg[0], seg[1], ink_col, t, true)
-	for p in [apex, fl, fr, bl, br]:
-		ci.draw_circle(p, t * 0.5, ink_col)
+	if ends == "flat":
+		# the legs as one outline, the way a typeface cuts its A: the outer edges
+		# meet in a short level cut at the apex, the inner edges in a point under
+		# it, and the feet are cut level; the crossbar ends inside the legs
+		var hw: float = stroke * 0.5 * sqrt(1.0 + spread * spread)  # half a leg, measured level
+		var y0: float = apex_y - stroke * 0.5
+		var y1: float = foot_y + stroke * 0.5
+		var top: float = hw - spread * stroke * 0.5
+		var out1: float = spread * (y1 - apex_y) + hw
+		var in1: float = spread * (y1 - apex_y) - hw
+		ci.draw_colored_polygon(PackedVector2Array([at.call(-top, y0), at.call(top, y0),
+				at.call(out1, y1), at.call(in1, y1), at.call(0.0, apex_y + hw / spread),
+				at.call(-in1, y1), at.call(-out1, y1)]), ink_col)
+		ci.draw_line(bl, br, ink_col, t, true)
+	elif ends == "sharp":
+		# the same outline drawn to points: the outer edges meet in a spike at the
+		# apex, and each foot is cut square to its leg and drawn out to a point
+		var ln: float = sqrt(1.0 + spread * spread)
+		var hw: float = stroke * 0.5 * ln
+		var dir := Vector2(spread, 1.0) / ln    # down the right leg
+		var perp := Vector2(1.0, -spread) / ln  # out of it
+		var fc := Vector2(fw, foot_y)            # the right foot's centre
+		var outer: Vector2 = fc + perp * stroke * 0.5
+		var inner: Vector2 = fc - perp * stroke * 0.5
+		var tip: Vector2 = fc + dir * stroke
+		ci.draw_colored_polygon(PackedVector2Array([at.call(0.0, apex_y - hw / spread),
+				at.call(outer.x, outer.y), at.call(tip.x, tip.y), at.call(inner.x, inner.y),
+				at.call(0.0, apex_y + hw / spread),
+				at.call(-inner.x, inner.y), at.call(-tip.x, tip.y), at.call(-outer.x, outer.y)]), ink_col)
+		ci.draw_line(bl, br, ink_col, t, true)
+	else:
+		# legs apex -> feet, then the crossbar; round joints and ends
+		for seg in [[apex, fl], [apex, fr], [bl, br]]:
+			ci.draw_line(seg[0], seg[1], ink_col, t, true)
+		for p in [apex, fl, fr, bl, br]:
+			ci.draw_circle(p, t * 0.5, ink_col)
 	# the mark: dot, stem, dot, with clear air between them so neither end
 	# reads as part of the stem
 	var d: float = 0.05 * mark
 	var sw: float = 0.085 * mark  # stem width
-	ci.draw_circle(at.call(0.0, -0.205), d * h, ink_col)
-	var s0: Vector2 = at.call(0.0, -0.065)
-	var s1: Vector2 = at.call(0.0, 0.055)
+	if not one_dot:
+		ci.draw_circle(at.call(0.0, -0.205), d * h, ink_col)
+	# with one dot the stem takes the apex dot's place, and the whole i sits a
+	# little toward the apex so its dot clears the bar
+	var lift: float = -0.035 if one_dot else 0.0
+	var s0: Vector2 = at.call(0.0, (-0.17 if one_dot else -0.065) + lift)
+	var s1: Vector2 = at.call(0.0, 0.055 + lift)
 	ci.draw_line(s0, s1, ink_col, sw * h, true)
 	ci.draw_circle(s0, sw * 0.5 * h, ink_col)
 	ci.draw_circle(s1, sw * 0.5 * h, ink_col)
-	ci.draw_circle(at.call(0.0, 0.19), d * h, ink_col)
+	ci.draw_circle(at.call(0.0, 0.19 + lift), d * h, ink_col)
 
 
 ## A side's per-fight scaling, centred on `at`: a red sword with its
@@ -2121,6 +2220,123 @@ static func _penny_leg(ci: CanvasItem, hip: Vector2, paw: Vector2, w: float, col
 	circle(ci, paw, w * 0.62, paw_col, 1.6)
 
 
+## Wìkobòzowin: a huge, gaunt moose under a shaggy dark coat that hangs off it in
+## strands, with a shoulder hump, a long drooping muzzle, a bell of hair under the
+## throat, and pale palmate antlers that glow purple with its gravity.
+## pose keys (all optional): "walk" (legs step), "head" 0..1 (head lowered,
+## antlers aimed forward like a charge), "rear" 0..1 (front legs up for the stomp),
+## "kick" 0..1 (hind legs lashed out behind), "glow" 0..1 (antler light).
+static func moose(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var head: float = clampf(float(pose.get("head", 0.0)), 0.0, 1.0)
+	var rear: float = clampf(float(pose.get("rear", 0.0)), 0.0, 1.0)
+	var kick: float = clampf(float(pose.get("kick", 0.0)), 0.0, 1.0)
+	var glow: float = clampf(float(pose.get("glow", head)), 0.0, 1.0)
+	var walk := bool(pose.get("walk", false))
+	var fur := Color(0.2, 0.19, 0.2)
+	var fur_lit := Color(0.3, 0.3, 0.3)
+	var strand := Color(0.13, 0.15, 0.16)
+	var leg := Color(0.4, 0.37, 0.34)
+	var leg_far := Color(0.28, 0.26, 0.25)
+	var hoof := Color(0.12, 0.11, 0.12)
+	var bone := Color(0.86, 0.87, 0.92)
+	var purple := Color(0.66, 0.44, 1.0)
+	# the body pivots on the hind hips: nose up to rear, rump up to kick
+	var tilt := rear * 0.3 - kick * 0.14
+	var piv := Vector2(-0.6, 0.2)
+	var Q := func(x: float, y: float) -> Vector2:
+		var p := piv + (Vector2(x, y) - piv).rotated(-tilt)
+		return Vector2(p.x * f * r, p.y * r)
+	var G := func(x: float, y: float) -> Vector2:
+		return Vector2(x * f * r, y * r)
+	var g := t * 5.0
+	var sw := sin(g) * 0.12 if walk else 0.0
+	# --- far legs
+	var fh_foot: Vector2 = G.call(-0.7 - sw - 0.8 * kick, 1.05 - 0.65 * kick)
+	ci.draw_polyline(PackedVector2Array([Q.call(-0.62, 0.15), Q.call(-0.82, 0.58), fh_foot]), ink, r * 0.15 + OUTLINE_W * 2.0, true)
+	ci.draw_polyline(PackedVector2Array([Q.call(-0.62, 0.15), Q.call(-0.82, 0.58), fh_foot]), leg_far, r * 0.15, true)
+	var ff_foot: Vector2 = Q.call(0.5 + 0.25 * rear, 0.65) if rear > 0.05 else G.call(0.48 + sw, 1.05)
+	ci.draw_line(Q.call(0.45, 0.15), ff_foot, ink, r * 0.15 + OUTLINE_W * 2.0, true)
+	ci.draw_line(Q.call(0.45, 0.15), ff_foot, leg_far, r * 0.15, true)
+	ci.draw_circle(fh_foot, r * 0.08, hoof)
+	ci.draw_circle(ff_foot, r * 0.08, hoof)
+	# --- antler glow behind everything at the front
+	var hc: Vector2 = Q.call(1.08 + 0.12 * head, -0.38 + 0.42 * head)
+	if glow > 0.02:
+		ci.draw_circle(hc + G.call(-0.1, -0.55 + 0.4 * head), r * (0.7 + 0.25 * glow), Color(purple.r, purple.g, purple.b, 0.22 * glow))
+	# --- body: hump at the shoulders, a ragged coat
+	var body := PackedVector2Array([Q.call(-1.0, -0.12), Q.call(-0.92, -0.48), Q.call(-0.4, -0.56), Q.call(0.25, -0.82),
+		Q.call(0.62, -0.66), Q.call(0.82, -0.12), Q.call(0.72, 0.28), Q.call(0.0, 0.3), Q.call(-0.72, 0.28), Q.call(-1.02, 0.08)])
+	poly(ci, body, fur)
+	ci.draw_polyline(PackedVector2Array([Q.call(-0.8, -0.4), Q.call(-0.3, -0.48), Q.call(0.22, -0.72), Q.call(0.55, -0.6)]), fur_lit, r * 0.06, true)
+	# strands of coat hanging from belly and chest, swaying a little
+	for i in 9:
+		var x := lerpf(-0.85, 0.75, float(i) / 8.0)
+		var drop := 0.22 + 0.16 * absf(sin(float(i) * 1.9))
+		var sway := sin(t * 2.0 + float(i)) * 0.04
+		ci.draw_line(Q.call(x, 0.22), Q.call(x + sway, 0.28 + drop), strand, r * 0.07, true)
+	# --- near legs: the hind one with its backward hock
+	var nh_foot: Vector2 = G.call(-0.58 + sw - 0.95 * kick, 1.05 - 0.6 * kick)
+	var nh_hock: Vector2 = Q.call(-0.78 - 0.3 * kick, 0.62 - 0.1 * kick)
+	ci.draw_polyline(PackedVector2Array([Q.call(-0.55, 0.12), nh_hock, nh_foot]), ink, r * 0.17 + OUTLINE_W * 2.0, true)
+	ci.draw_polyline(PackedVector2Array([Q.call(-0.55, 0.12), nh_hock, nh_foot]), leg, r * 0.17, true)
+	ci.draw_circle(nh_foot, r * 0.09, hoof)
+	var nf_knee: Vector2 = Q.call(0.62 + 0.2 * rear, 0.55 - 0.1 * rear)
+	var nf_foot: Vector2 = Q.call(0.62 + 0.42 * rear, 0.62) if rear > 0.05 else G.call(0.6 - sw, 1.05)
+	ci.draw_polyline(PackedVector2Array([Q.call(0.55, 0.12), nf_knee, nf_foot]), ink, r * 0.17 + OUTLINE_W * 2.0, true)
+	ci.draw_polyline(PackedVector2Array([Q.call(0.55, 0.12), nf_knee, nf_foot]), leg, r * 0.17, true)
+	ci.draw_circle(nf_foot, r * 0.09, hoof)
+	# --- neck, then the head: long muzzle, a bell of hair under the throat
+	ci.draw_line(Q.call(0.58, -0.6), hc + G.call(-0.08, 0.0), fur, r * 0.42, true)
+	var muzzle_tip: Vector2 = hc + G.call(0.52, 0.18 + 0.1 * head)
+	var head_poly := PackedVector2Array([hc + G.call(-0.24, -0.2), hc + G.call(0.12, -0.24), muzzle_tip + G.call(0.02, -0.1),
+		muzzle_tip + G.call(0.06, 0.06), muzzle_tip + G.call(-0.12, 0.14), hc + G.call(-0.06, 0.2), hc + G.call(-0.26, 0.08)])
+	poly(ci, head_poly, fur_lit)
+	ci.draw_circle(muzzle_tip + G.call(-0.02, -0.02), r * 0.03, hoof)
+	var bell_top: Vector2 = hc + G.call(-0.1, 0.16)
+	var bell := PackedVector2Array([bell_top + G.call(-0.06, 0.0), bell_top + G.call(0.06, 0.0), bell_top + G.call(0.02, 0.36),
+		bell_top + G.call(-0.05, 0.42)])
+	poly(ci, bell, strand, 1.4)
+	# small ear and a pale eye that burns purple with the gravity
+	poly(ci, PackedVector2Array([hc + G.call(-0.2, -0.18), hc + G.call(-0.42, -0.34), hc + G.call(-0.14, -0.08)]), fur, 1.4)
+	var eye: Vector2 = hc + G.call(0.05, -0.06)
+	ci.draw_circle(eye, r * 0.05, Color(0.9, 0.88, 1.0).lerp(purple, glow))
+	# --- antlers: two broad, flat palms, each a short beam out of the skull that
+	# widens into a paddle with tines along its top edge. Lowered with the head they
+	# swing round to point forward, like a charge.
+	var base: Vector2 = hc + G.call(-0.08, -0.2)
+	var swing := head * 1.5
+	# (u along the beam, v across it, negative v = the tined top edge)
+	var bottom := [[0.0, 0.0], [0.3, 0.07], [0.65, 0.12], [0.95, 0.06]]
+	var top := [[1.02, -0.16], [0.97, -0.46], [0.83, -0.34], [0.8, -0.7], [0.66, -0.47], [0.6, -0.8],
+		[0.48, -0.5], [0.4, -0.72], [0.3, -0.42], [0.19, -0.5], [0.12, -0.2]]
+	# far palm first (higher, smaller, in shade), then the near one
+	for side in [[-1.95, 0.85, 0.75], [-2.55, 1.0, 1.0]]:
+		var a: float = float(side[0]) + swing
+		var size: float = float(side[1])
+		var shade: float = float(side[2])
+		var d := Vector2(cos(a), sin(a))
+		var n := Vector2(d.y, -d.x)
+		if n.y > 0.0:
+			n = -n
+		var pts := PackedVector2Array()
+		for uv in bottom + top:
+			var p: Vector2 = (d * float(uv[0]) - n * float(uv[1])) * r * size
+			pts.append(base + Vector2(p.x * f, p.y))
+		poly(ci, pts, bone.darkened(1.0 - shade), 1.6)
+		if glow > 0.02:
+			# veins of light running out to the tines
+			for tv in [[0.97, -0.46], [0.8, -0.7], [0.6, -0.8], [0.4, -0.72], [0.19, -0.5]]:
+				var q: Vector2 = (d * float(tv[0]) - n * float(tv[1])) * r * size
+				var q0: Vector2 = d * r * size * 0.2
+				ci.draw_line(base + Vector2(q0.x * f, q0.y), base + Vector2(q.x * f, q.y),
+					Color(purple.r, purple.g, purple.b, 0.85 * glow), 1.6, true)
+	ink = keep
+
+
 ## Troll: a hunched, pot-bellied swamp troll. Khaki warty skin, moss hanging off
 ## his head, shoulders and hips, twigs in his hair, huge red-rimmed yellow eyes, a
 ## long drooping nose, an underbite, and a tufted tail. He holds a whole tree by
@@ -2295,6 +2511,471 @@ static func _pen(ci: CanvasItem, r: float, t: float, facing: float) -> void:
 	ci.draw_line(Vector2(-r * 1.35 * f, r * 0.22), Vector2(-r * 1.05 * f, r * 0.13), Color(0.78, 0.62, 0.3), r * 0.18, true)
 
 
+## Ammit, side view after the Book of the Dead: a crocodile's head, a lion's
+## yellow forequarters and a hippo's red-brown hindquarters, crouched low. In
+## place of the lion's mane, a frilled lizard's frill: folded along the neck,
+## flared into a scalloped fan round the head while "frill" (0..1) is up.
+## pose: "walk" (prowl), "rake" 0..1 (a forepaw swipe), "gape" 0..1 (the jaws
+## open), "sit" 0..1 (up on her forelegs into the regal pose of the papyrus,
+## head level), "tilt" 0..1 (the head turned up to the sky).
+static func ammit(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var croc := Color(0.3, 0.66, 0.36)
+	var croc_dark := Color(0.18, 0.44, 0.24)
+	var belly := Color(0.96, 0.86, 0.36)
+	var lion := Color(0.98, 0.8, 0.32)
+	var lion_dark := Color(0.86, 0.64, 0.22)
+	var hippo := Color(0.6, 0.24, 0.17)
+	var hippo_dark := Color(0.45, 0.17, 0.12)
+	var claw := Color(0.97, 0.95, 0.9)
+	var walk: bool = bool(pose.get("walk", false))
+	var rake: float = clampf(float(pose.get("rake", 0.0)), 0.0, 1.0)
+	var gape: float = clampf(float(pose.get("gape", 0.0)), 0.0, 1.0) * 0.65
+	var frill: float = clampf(float(pose.get("frill", 0.0)), 0.0, 1.0)
+	var sit: float = clampf(float(pose.get("sit", 0.0)), 0.0, 1.0)
+	var tilt: float = clampf(float(pose.get("tilt", 0.0)), 0.0, 1.0)
+	var step: float = sin(t * 5.0) if walk else 0.0
+	var bob: float = absf(step) * r * 0.04
+	# local (x forward, y down, in r) to the canvas
+	var W := func(v: Vector2) -> Vector2: return Vector2(v.x * f * r, v.y * r + bob)
+	var B := func(x: float, y: float) -> Vector2: return W.call(Vector2(x, y))
+	# the forequarters lift about the hip as she sits; the head rides on them
+	var FB := func(x: float, y: float) -> Vector2: return W.call(_ammit_local(Vector2(x, y), sit, 0.0, false))
+	var HD := func(x: float, y: float) -> Vector2: return W.call(_ammit_local(Vector2(x, y), sit, tilt, true))
+	# the far legs, a shade darker, out of step with the near ones
+	var far_paw := Vector2(lerpf(0.52 - 0.12 * step, _ammit_local(Vector2(0.3, 0.05), sit, 0.0, false).x - 0.05, sit), 0.8)
+	ci.draw_line(B.call(-0.55, 0.25), B.call(-0.5 - 0.1 * step + 0.15 * sit, 0.78), hippo_dark, r * 0.3, true)
+	ci.draw_line(FB.call(0.3, 0.05), B.call(far_paw.x, far_paw.y), lion_dark, r * 0.16, true)
+	# the tail stub and the lion's torso, then the hippo's rump over its back half
+	ci.draw_line(B.call(-1.0, -0.05), B.call(-1.22, 0.18), ink, r * 0.16, true)
+	poly(ci, PackedVector2Array([FB.call(-0.35, -0.42), FB.call(0.3, -0.38), FB.call(0.5, -0.1),
+		FB.call(0.42, 0.28), FB.call(-0.25, 0.36)]), lion)
+	ellipse(ci, B.call(-0.55, 0.06 * sit), r * 0.5, r * 0.42, hippo)
+	# the seam where lion becomes hippo: the hatched band of the papyrus
+	for k in 5:
+		var y: float = -0.34 + 0.15 * float(k)
+		ci.draw_line(FB.call(-0.12, y), FB.call(-0.04, y + 0.08), lion_dark, maxf(1.0, r * 0.04), true)
+	# the near hind leg: a thick hippo haunch folded under, toes forward
+	var hfoot: Vector2 = B.call(-0.5 + 0.12 * step + 0.18 * sit, 0.78)
+	ci.draw_line(B.call(-0.62, 0.22), hfoot, ink, r * 0.32 + 2.0, true)
+	ci.draw_line(B.call(-0.62, 0.22), hfoot, hippo, r * 0.32, true)
+	ellipse(ci, hfoot + P.call(0.06, 0.02), r * 0.2, r * 0.09, hippo_dark, 1.4)
+	# the near foreleg: long and straight, a lion's paw with white claws; a rake
+	# throws it forward; sitting, it stands straight under the shoulder
+	var sh_l: Vector2 = _ammit_local(Vector2(0.35, 0.02), sit, 0.0, false)
+	var shoulder: Vector2 = W.call(sh_l)
+	var paw_l := Vector2(lerpf(0.62 + 0.1 * step, sh_l.x + 0.06, sit), 0.8)
+	var paw: Vector2 = W.call(paw_l.lerp(Vector2(1.2, 0.36), sin(rake * PI)))
+	ci.draw_line(shoulder, paw, ink, r * 0.22 + 2.0, true)
+	ci.draw_line(shoulder, paw, lion, r * 0.22, true)
+	ellipse(ci, paw + P.call(0.08, 0.02), r * 0.16, r * 0.1, lion, 1.6)
+	for k in 3:
+		var cx: float = 0.14 + 0.06 * float(k)
+		ci.draw_line(paw + P.call(cx, 0.06), paw + P.call(cx + 0.06, 0.14), claw, maxf(1.0, r * 0.04), true)
+	# the neck: from the shoulders (body) up to the back of the head (head)
+	poly(ci, PackedVector2Array([FB.call(0.22, -0.38), HD.call(0.72, -0.62), HD.call(0.86, -0.36),
+		FB.call(0.48, -0.08)]), croc)
+	# the frill: folded flat along the neck, or flared into a fan round the head
+	var fcl := Vector2(0.7, -0.48)
+	var fc: Vector2 = HD.call(fcl.x, fcl.y)
+	var rx: float = lerpf(0.3, 0.62, frill)
+	var ry: float = lerpf(0.2, 0.85, frill)
+	# angles: 0 is forward (the head), PI/2 down, PI back, 3PI/2 up
+	var a0: float = lerpf(0.8, 0.28, frill) * PI
+	var a1: float = lerpf(1.2, 1.72, frill) * PI
+	var outer := PackedVector2Array([fc])
+	var inner := PackedVector2Array([fc])
+	var n := 22
+	for i in n + 1:
+		var a: float = lerpf(a0, a1, float(i) / float(n))
+		var scal: float = 1.0 + 0.09 * absf(sin(float(i) * PI * 0.5)) * frill
+		var v := Vector2(cos(a) * rx * scal, sin(a) * ry * scal)
+		if i == 0 or i == n:
+			v *= 0.35
+		outer.append(HD.call(fcl.x + v.x, fcl.y + v.y))
+		inner.append(HD.call(fcl.x + v.x * 0.55, fcl.y + v.y * 0.55))
+	if frill > 0.02:
+		poly(ci, outer, Color(0.55, 0.36, 0.22), 1.8)
+		ci.draw_colored_polygon(inner, Color(0.95, 0.52, 0.16))
+		# the ribs that hold it open, and its speckles
+		for i in range(1, n, 3):
+			ci.draw_line(fc, outer[i + 1], Color(0.4, 0.24, 0.14, 0.8), maxf(1.0, r * 0.03), true)
+		for i in range(2, n, 4):
+			ci.draw_circle(fc + (outer[i] - fc) * 0.78, r * 0.035, Color(0.95, 0.88, 0.7, 0.9))
+		# the white flash just behind the jaw
+		ellipse(ci, HD.call(fcl.x + 0.08 * frill, fcl.y + 0.14 * frill), r * 0.12 * frill + 0.5, r * 0.2 * frill + 0.5,
+			Color(0.98, 0.96, 0.9), 0.0)
+	else:
+		# folded: a ridged collar lying back along the neck
+		for k in 3:
+			var ox: float = 0.62 - 0.1 * float(k)
+			var oy: float = -0.42 + 0.06 * float(k)
+			poly(ci, PackedVector2Array([HD.call(ox + 0.12, oy - 0.12), HD.call(ox - 0.32, oy - 0.02),
+				HD.call(ox + 0.06, oy + 0.08)]), Color(0.9, 0.5, 0.18) if k % 2 == 0 else Color(0.55, 0.36, 0.22), 1.4)
+	# the crocodile head: upper jaw, then the lower jaw hinged under the eye
+	var hinge_l := Vector2(0.82, -0.44)
+	var lowr := PackedVector2Array()
+	for q in [Vector2(0.8, -0.46), Vector2(1.55, -0.5), Vector2(1.5, -0.4), Vector2(0.86, -0.3)]:
+		var qq: Vector2 = hinge_l + (q - hinge_l).rotated(gape)
+		lowr.append(HD.call(qq.x, qq.y))
+	poly(ci, lowr, belly, 1.8)
+	if gape > 0.05:
+		# the mouth's red inside
+		poly(ci, PackedVector2Array([HD.call(hinge_l.x, hinge_l.y), HD.call(1.5, -0.54), lowr[1]]), Color(0.75, 0.2, 0.2), 0.0)
+	var up := PackedVector2Array([HD.call(0.72, -0.72), HD.call(0.98, -0.8), HD.call(1.5, -0.66),
+		HD.call(1.62, -0.56), HD.call(1.55, -0.48), HD.call(0.84, -0.42)])
+	poly(ci, up, croc)
+	for k in 6:
+		var tx: float = 0.95 + 0.11 * float(k)
+		poly(ci, PackedVector2Array([HD.call(tx, -0.49), HD.call(tx + 0.06, -0.49), HD.call(tx + 0.03, -0.42)]), claw, 0.0)
+	# scutes down the head and the eye ridge, a red eye, the nostril
+	for k in 4:
+		ci.draw_circle(HD.call(0.74 + 0.1 * float(k), -0.72 + 0.02 * float(k)), r * 0.035, croc_dark)
+	var eye: Vector2 = HD.call(0.92, -0.66)
+	ellipse(ci, eye, r * 0.1, r * 0.07, Color(0.92, 0.3, 0.18), 1.4)
+	ci.draw_circle(HD.call(0.94, -0.66), r * 0.035, Color(0.08, 0.06, 0.06))
+	ci.draw_circle(HD.call(1.54, -0.62), r * 0.04, croc_dark)
+	ink = keep
+
+
+## A point of Ammit's body (local: x forward, y down, in radii) moved into a
+## pose: the forequarters lift about the hip by `sit`; with `head`, it is also
+## turned about the nape, level while she sits and up to the sky by `tilt`.
+static func _ammit_local(p: Vector2, sit: float, tilt: float, head: bool) -> Vector2:
+	var hip := Vector2(-0.45, 0.15)
+	var lift: float = -0.6 * sit
+	var q := p
+	if head:
+		var nape := Vector2(0.7, -0.5)
+		q = nape + (q - nape).rotated(0.6 * sit - 1.35 * tilt)
+	return hip + (q - hip).rotated(lift)
+
+
+## Where Ammit's open mouth is, relative to her, in a pose (for what she eats
+## to fall into).
+static func ammit_mouth(r: float, facing: float, sit: float, tilt: float) -> Vector2:
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var v: Vector2 = _ammit_local(Vector2(1.25, -0.5), sit, tilt, true)
+	return Vector2(v.x * f * r, v.y * r)
+
+
+## The abdomen's control point and tip (local, in radii) at `aim` 0..1: at
+## rest it lies behind under the wing cases; aimed, it is swung down and
+## forward under the legs, the tip pointing ahead.
+static func _beetle_tail(aim: float) -> Array:
+	var base := Vector2(-0.55, 0.12)
+	var ctrl: Vector2 = Vector2(-0.95, 0.12).lerp(Vector2(-1.05, 0.95), aim)
+	var tip: Vector2 = Vector2(-1.02, 0.1).lerp(Vector2(0.2, 0.62), aim)
+	return [base, ctrl, tip]
+
+
+## Where the spray comes out, relative to the beetle drawn `r` wide.
+static func bombardier_nozzle(r: float, facing: float, aim: float) -> Vector2:
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var tip: Vector2 = _beetle_tail(aim)[2]
+	return Vector2(tip.x * f * r, tip.y * r)
+
+
+## The Bombardier Beetle, side view after the photo: cream wing cases with
+## black bands, an orange head and thorax, long orange legs and feelers.
+## pose: "walk"; "aim" 0..1 swings the banded abdomen down and forward under
+## its legs to spray ahead (the rear lifts a little as it does).
+static func bombardier(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var aim: float = clampf(float(pose.get("aim", 0.0)), 0.0, 1.0)
+	var walk: bool = bool(pose.get("walk", false))
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var orange := Color(0.86, 0.5, 0.2)
+	var orange_dark := Color(0.62, 0.32, 0.12)
+	var cream := Color(0.96, 0.92, 0.78)
+	var black := Color(0.12, 0.1, 0.1)
+	var lift: float = -0.18 * aim
+	# the legs: three pairs, the far ones darker, stepping in turn
+	for i in 3:
+		var hx: float = 0.25 - 0.32 * float(i)
+		var sw: float = sin(t * 11.0 + float(i) * 2.1) * 0.12 if walk else 0.0
+		ci.draw_polyline(PackedVector2Array([P.call(hx, 0.15), P.call(hx - 0.15 + sw, 0.42), P.call(hx - 0.05 + sw * 1.4, 0.82)]),
+			orange_dark, maxf(1.2, r * 0.07), true)
+	# the abdomen, banded black and cream, from under the wing cases to its tip
+	var tl: Array = _beetle_tail(aim)
+	var pts := PackedVector2Array()
+	for i in 9:
+		var s: float = float(i) / 8.0
+		var q: Vector2 = (tl[0] as Vector2).lerp(tl[1], s).lerp((tl[1] as Vector2).lerp(tl[2], s), s)
+		pts.append(P.call(q.x, q.y))
+	for i in 8:
+		var w: float = r * lerpf(0.26, 0.11, float(i) / 7.0)
+		ci.draw_line(pts[i], pts[i + 1], ink, w + 2.0, true)
+	for i in 8:
+		var w: float = r * lerpf(0.26, 0.11, float(i) / 7.0)
+		ci.draw_line(pts[i], pts[i + 1], black if i % 2 == 0 else cream, w, true)
+	# the wing cases, the rear lifting as the abdomen comes round
+	var el := PackedVector2Array()
+	for i in 24:
+		var a: float = PI + PI * float(i) / 23.0
+		var y: float = sin(a) * 0.42 + lift * (cos(a) * -0.5 + 0.5)
+		el.append(P.call(-0.3 + cos(a) * 0.62, y))
+	el.append(P.call(0.32, 0.12))
+	el.append(P.call(-0.92, 0.12 + lift))
+	poly(ci, el, cream)
+	# the black bands across them
+	# (each follows the dome: its top edge traced along the case's outline)
+	var dome := func(x: float) -> float:
+		var u: float = clampf((x + 0.3) / 0.62, -1.0, 1.0)
+		return -0.42 * sqrt(1.0 - u * u) + lift * (0.5 - u * 0.5) * 0.5 + 0.03
+	for b in [[-0.74, 0.16], [-0.3, 0.18]]:
+		var bx: float = float(b[0])
+		var band := PackedVector2Array()
+		for i in 5:
+			var x: float = bx + float(b[1]) * float(i) / 4.0
+			band.append(P.call(x, dome.call(x)))
+		band.append(P.call(bx + float(b[1]), 0.08))
+		band.append(P.call(bx, 0.08 + lift * 0.3))
+		ci.draw_colored_polygon(band, black)
+	ci.draw_line(P.call(-0.92, -0.05 + lift), P.call(0.3, -0.08), Color(0.8, 0.74, 0.6), maxf(1.0, r * 0.04), true)
+	# thorax and head
+	ellipse(ci, P.call(0.42, -0.06), r * 0.2, r * 0.22, orange)
+	ellipse(ci, P.call(0.66, 0.04), r * 0.17, r * 0.15, orange)
+	ci.draw_circle(P.call(0.74, -0.01), r * 0.06, black)
+	# the mandibles and the long feelers
+	ci.draw_line(P.call(0.8, 0.1), P.call(0.9, 0.16), orange_dark, maxf(1.0, r * 0.06), true)
+	var sway: float = sin(t * 3.0) * 0.05
+	ci.draw_polyline(PackedVector2Array([P.call(0.76, -0.06), P.call(1.05, 0.1 + sway), P.call(1.25, 0.55 - sway)]),
+		orange_dark, maxf(1.0, r * 0.04), true)
+	ci.draw_polyline(PackedVector2Array([P.call(0.72, -0.08), P.call(1.0, -0.2 - sway), P.call(1.3, 0.05 + sway)]),
+		orange_dark, maxf(1.0, r * 0.04), true)
+	ink = keep
+
+
+## The Culverin Goblin: a small green goblin in a leather jerkin with a bronze
+## culverin longer than he is on his shoulder, angled up for the lob.
+## pose: "walk"; "fire" -1, or 0..1 through the shot (flash, then smoke);
+## "reload" 1..0 (the ramrod working in the muzzle while it runs);
+## "kick" (leaning back as he skids).
+static func culverin_goblin(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var walk: bool = bool(pose.get("walk", false))
+	var fire: float = float(pose.get("fire", -1.0))
+	var reload: float = clampf(float(pose.get("reload", 0.0)), 0.0, 1.0)
+	var lean: float = -0.12 if bool(pose.get("kick", false)) else 0.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2((x + lean * (0.6 - y) * 0.5) * f * r, y * r)
+	var skin := Color(0.5, 0.74, 0.3)
+	var skin_dark := Color(0.34, 0.54, 0.2)
+	var leather := Color(0.52, 0.34, 0.2)
+	var bronze := Color(0.8, 0.58, 0.24)
+	var bronze_dark := Color(0.55, 0.38, 0.14)
+	var step: float = sin(t * 9.0) * 0.1 if walk else 0.0
+	# legs
+	ci.draw_line(P.call(-0.12, 0.4), P.call(-0.18 + step, 0.95), ink, r * 0.17, true)
+	ci.draw_line(P.call(0.14, 0.4), P.call(0.2 - step, 0.95), ink, r * 0.17, true)
+	# body: the jerkin and a belt
+	poly(ci, PackedVector2Array([P.call(-0.34, -0.3), P.call(0.3, -0.3), P.call(0.4, 0.48), P.call(-0.42, 0.48)]), leather)
+	ci.draw_line(P.call(-0.4, 0.22), P.call(0.38, 0.22), Color(0.3, 0.2, 0.12), r * 0.1, true)
+	# the head: big ears, a long nose, a grin
+	var hc: Vector2 = P.call(0.02, -0.66)
+	poly(ci, PackedVector2Array([hc + P.call(-0.2, -0.05), hc + P.call(-0.78, -0.3), hc + P.call(-0.22, 0.14)]), skin, 1.6)
+	poly(ci, PackedVector2Array([hc + P.call(0.22, -0.08), hc + P.call(0.62, -0.42), hc + P.call(0.26, 0.1)]), skin, 1.6)
+	ellipse(ci, hc, r * 0.34, r * 0.32, skin)
+	poly(ci, PackedVector2Array([hc + P.call(0.2, -0.02), hc + P.call(0.52, 0.1), hc + P.call(0.22, 0.12)]), skin_dark, 1.4)
+	ci.draw_circle(hc + P.call(0.12, -0.1), r * 0.07, Color(0.98, 0.85, 0.2))
+	ci.draw_circle(hc + P.call(0.14, -0.1), r * 0.03, Color(0.08, 0.06, 0.05))
+	ci.draw_line(hc + P.call(0.0, 0.17), hc + P.call(0.2, 0.16), Color(0.25, 0.1, 0.08), maxf(1.0, r * 0.04), true)
+	# the culverin on his shoulder: breech behind, muzzle up and ahead
+	var breech: Vector2 = P.call(-0.75, -0.18)
+	var muzzle: Vector2 = P.call(1.32, -0.8)
+	ci.draw_line(breech, muzzle, ink, r * 0.3 + 2.4, true)
+	ci.draw_line(breech, muzzle, bronze, r * 0.3, true)
+	ci.draw_line(breech + P.call(0.0, -0.06), muzzle + P.call(0.0, -0.06), Color(0.95, 0.8, 0.45), r * 0.06, true)
+	for k in [0.15, 0.55, 0.92]:
+		var band: Vector2 = breech.lerp(muzzle, float(k))
+		ci.draw_line(band + P.call(-0.04, -0.17), band + P.call(0.04, 0.17), bronze_dark, r * 0.08, true)
+	circle(ci, muzzle, r * 0.19, bronze_dark, 1.6)
+	ci.draw_circle(muzzle, r * 0.1, Color(0.1, 0.08, 0.08))
+	circle(ci, breech, r * 0.16, bronze_dark, 1.6)
+	# his arms: one under the barrel, one at the touch hole
+	ci.draw_line(P.call(0.2, -0.18), breech.lerp(muzzle, 0.42), skin, r * 0.14, true)
+	ci.draw_line(P.call(-0.2, -0.15), breech.lerp(muzzle, 0.08), skin, r * 0.14, true)
+	# reloading: the ramrod in and out of the muzzle
+	if reload > 0.02 and fire < 0.0:
+		var along: Vector2 = (muzzle - breech).normalized()
+		var depth: float = absf(sin(reload * PI * 3.0))
+		var rod_end: Vector2 = muzzle + along * r * (0.2 + 0.7 * depth)
+		ci.draw_line(muzzle - along * r * 0.2, rod_end, Color(0.45, 0.3, 0.16), maxf(1.2, r * 0.07), true)
+		ci.draw_circle(rod_end, r * 0.06, Color(0.6, 0.6, 0.62))
+	# the shot: a flash at the muzzle, then a rolling cloud of smoke
+	if fire >= 0.0:
+		var along2: Vector2 = (muzzle - breech).normalized()
+		if fire < 0.35:
+			var k: float = fire / 0.35
+			ci.draw_circle(muzzle + along2 * r * 0.2, r * (0.45 - 0.25 * k), Color(1.0, 0.85, 0.35, 1.0 - k))
+			ci.draw_circle(muzzle + along2 * r * 0.2, r * (0.22 - 0.12 * k), Color(1.0, 1.0, 0.85, 1.0 - k))
+		for i in 4:
+			var o: Vector2 = along2 * r * (0.35 + 0.9 * fire + 0.25 * float(i)) + Vector2(0.0, -r * 0.35 * fire * float(i))
+			ci.draw_circle(muzzle + o, r * (0.18 + 0.3 * fire), Color(0.85, 0.85, 0.82, 0.55 * (1.0 - fire)))
+	ink = keep
+
+
+## The Mantis Shrimp, side view: a long banded green body, orange legs, a tail
+## fan with eye spots, stalked eyes and the two raptorial clubs folded under
+## the head. pose: "walk"; "wind" 0..1 (the clubs cocked back, glowing hotter);
+## "punch" 1..0 (the club flung out, the flash and the boiling bubble).
+static func mantis_shrimp(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var walk: bool = bool(pose.get("walk", false))
+	var wind: float = clampf(float(pose.get("wind", 0.0)), 0.0, 1.0)
+	var punch: float = clampf(float(pose.get("punch", 0.0)), 0.0, 1.0)
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var shell := Color(0.24, 0.66, 0.5)
+	var shell_lt := Color(0.5, 0.86, 0.62)
+	var leg := Color(0.96, 0.46, 0.2)
+	var club := Color(0.95, 0.34, 0.3)
+	var blue := Color(0.3, 0.55, 0.92)
+	var bob: float = sin(t * 9.0) * r * 0.03 if walk else 0.0
+	var B := func(x: float, y: float) -> Vector2: return P.call(x, y) + Vector2(0.0, bob)
+	# walking legs
+	for i in 4:
+		var lx: float = 0.1 - 0.24 * float(i)
+		var sw: float = sin(t * 12.0 + float(i) * 1.5) * 0.08 if walk else 0.0
+		ci.draw_line(B.call(lx, 0.1), P.call(lx - 0.06 + sw, 0.6), leg, maxf(1.2, r * 0.08), true)
+	# the tail fan, blue edged, with its eye spots
+	poly(ci, PackedVector2Array([B.call(-0.95, 0.0), B.call(-1.35, -0.18), B.call(-1.4, 0.2), B.call(-1.25, 0.42),
+		B.call(-0.9, 0.22)]), shell_lt)
+	ci.draw_circle(B.call(-1.2, 0.0), r * 0.06, blue)
+	ci.draw_circle(B.call(-1.22, 0.24), r * 0.06, blue)
+	# the body, segment by segment, banded
+	for i in 6:
+		var sx: float = -0.82 + 0.26 * float(i)
+		var rr: float = 0.2 + 0.02 * float(i)
+		ellipse(ci, B.call(sx, -0.02), r * 0.17, r * rr, shell)
+		ci.draw_arc(B.call(sx, -0.02), r * rr * 0.65, PI * 1.2, PI * 1.8, 6, shell_lt, maxf(1.0, r * 0.05), true)
+	# head plate and the stalked eyes, striped and turning
+	ellipse(ci, B.call(0.62, -0.08), r * 0.24, r * 0.2, shell)
+	for e in [[0.72, -0.48, 0.0], [0.6, -0.44, 1.3]]:
+		var eye: Vector2 = B.call(float(e[0]), float(e[1]))
+		ci.draw_line(B.call(float(e[0]) - 0.04, -0.2), eye, shell, maxf(1.2, r * 0.07), true)
+		var wob: float = sin(t * 2.0 + float(e[2])) * 0.04
+		ellipse(ci, eye + P.call(wob, 0.0), r * 0.09, r * 0.11, Color(0.86, 0.72, 0.3), 1.2)
+		ci.draw_line(eye + P.call(-0.08 + wob, 0.0), eye + P.call(0.08 + wob, 0.0), Color(0.25, 0.15, 0.1), maxf(1.0, r * 0.03), true)
+	# antennal scales
+	poly(ci, PackedVector2Array([B.call(0.8, -0.18), B.call(1.12, -0.36), B.call(0.86, -0.08)]), Color(0.95, 0.55, 0.45), 1.2)
+	# the clubs: folded under the head, cocked back on the wind-up, flung out
+	# on the punch
+	var shoulder: Vector2 = B.call(0.66, 0.08)
+	var rest_fist := Vector2(0.86, 0.3)
+	var cocked := Vector2(0.5, 0.38)
+	var out := Vector2(1.45, 0.08)
+	var fl: Vector2 = rest_fist.lerp(cocked, wind)
+	if punch > 0.0:
+		fl = out.lerp(rest_fist, 1.0 - punch)
+	var elbow := Vector2((0.66 + fl.x) * 0.5 + 0.08, maxf(0.08, fl.y) + 0.08 * (1.0 - punch))
+	var fist: Vector2 = P.call(fl.x, fl.y) + Vector2(0.0, bob)
+	ci.draw_polyline(PackedVector2Array([shoulder, P.call(elbow.x, elbow.y) + Vector2(0.0, bob), fist]), ink, r * 0.16 + 2.0, true)
+	ci.draw_polyline(PackedVector2Array([shoulder, P.call(elbow.x, elbow.y) + Vector2(0.0, bob), fist]), club, r * 0.16, true)
+	if wind > 0.0 and punch <= 0.0:
+		# the heat building in the club
+		ci.draw_circle(fist, r * (0.16 + 0.14 * wind), Color(1.0, 0.75, 0.3, 0.25 + 0.4 * wind))
+	circle(ci, fist, r * 0.13, club, 1.6)
+	if punch > 0.0:
+		# the strike: a white flash and a boiling bubble at the fist
+		var k: float = 1.0 - punch
+		ci.draw_circle(fist + P.call(0.12, 0.0), r * (0.36 - 0.2 * k), Color(1.0, 0.97, 0.85, punch))
+		ci.draw_arc(fist + P.call(0.12, 0.0), r * (0.3 + 0.6 * k), 0.0, TAU, 18, Color(0.85, 0.96, 1.0, punch), maxf(1.2, r * 0.07), true)
+	ink = keep
+
+
+## The Pistol Shrimp, side view: a coral shrimp with a banded tail curling
+## behind, stalk eyes, long feelers, a little picking claw and one snapping
+## claw nearly as big as its body. pose: "snap" -1 while cocked (the hammer
+## finger raised), else 0..1 through a snap (shut, the flash at the tip, then
+## cocking again); "walk" steps the legs; "kick" draws the backward rush.
+static func pistol_shrimp(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var shell := Color(0.93, 0.45, 0.38)
+	var band := Color(0.99, 0.75, 0.62)
+	var claw := Color(0.96, 0.56, 0.26)
+	var tipc := Color(0.99, 0.9, 0.74)
+	var snap: float = float(pose.get("snap", -1.0))
+	var walk: bool = bool(pose.get("walk", false))
+	var bob: float = sin(t * 9.0) * r * 0.03 if walk else sin(t * 2.0) * r * 0.02
+	var B := func(x: float, y: float) -> Vector2: return P.call(x, y) + Vector2(0.0, bob)
+	# walking legs under the body, ticking in turn
+	for i in 4:
+		var lx: float = 0.15 - 0.22 * float(i)
+		var sw: float = sin(t * 12.0 + float(i) * 1.6) * 0.08 if walk else 0.0
+		ci.draw_line(B.call(lx, 0.12), P.call(lx - 0.08 + sw, 0.62), ink, maxf(1.2, r * 0.07), true)
+	# the tail fan, then the abdomen's segments from the back forward
+	poly(ci, PackedVector2Array([B.call(-0.86, 0.12), B.call(-1.22, 0.02), B.call(-1.12, 0.36),
+		B.call(-1.2, 0.58), B.call(-0.8, 0.36)]), band)
+	var segs := [[-0.8, 0.08, 0.17], [-0.64, -0.04, 0.21], [-0.45, -0.1, 0.25], [-0.24, -0.12, 0.28]]
+	for sg in segs:
+		ellipse(ci, B.call(float(sg[0]), float(sg[1])), r * float(sg[2]) * 1.05, r * float(sg[2]), shell)
+		ci.draw_arc(B.call(float(sg[0]), float(sg[1])), r * float(sg[2]) * 0.62, PI * 1.15, PI * 1.85, 8, band, maxf(1.0, r * 0.06), true)
+	# the snapping claw's arm, tucked under the head shield
+	ci.draw_line(B.call(0.3, 0.04), B.call(0.68, 0.08), ink, r * 0.2 + 2.0, true)
+	ci.draw_line(B.call(0.3, 0.04), B.call(0.68, 0.08), shell, r * 0.2, true)
+	# the head shield, with a beak over the eyes
+	ellipse(ci, B.call(0.18, -0.06), r * 0.42, r * 0.3, shell)
+	poly(ci, PackedVector2Array([B.call(0.42, -0.26), B.call(0.74, -0.2), B.call(0.48, -0.12)]), shell, 1.4)
+	# feelers, swaying
+	var sway: float = sin(t * 3.0) * 0.08
+	ci.draw_polyline(PackedVector2Array([B.call(0.56, -0.2), B.call(0.95, -0.55 + sway), B.call(1.35, -0.7 - sway)]), ink, maxf(1.0, r * 0.04), true)
+	ci.draw_polyline(PackedVector2Array([B.call(0.52, -0.22), B.call(0.75, -0.78 - sway), B.call(1.05, -1.05 + sway)]), ink, maxf(1.0, r * 0.04), true)
+	# stalk eyes
+	ci.draw_line(B.call(0.42, -0.2), B.call(0.5, -0.36), ink, maxf(1.2, r * 0.07), true)
+	circle(ci, B.call(0.52, -0.4), r * 0.09, Color(0.1, 0.08, 0.1), 1.2)
+	ci.draw_circle(B.call(0.54, -0.43), r * 0.03, Color(1, 1, 1))
+	# the little picking claw, low
+	ci.draw_line(B.call(0.4, 0.12), P.call(0.72, 0.4), shell, r * 0.1, true)
+	ci.draw_line(P.call(0.72, 0.4), P.call(0.86, 0.36), claw, r * 0.08, true)
+	ci.draw_line(P.call(0.72, 0.4), P.call(0.86, 0.46), claw, r * 0.07, true)
+	# the snapping claw: the swollen palm, then the hammer finger on top
+	ellipse(ci, B.call(0.98, 0.08), r * 0.38, r * 0.25, claw)
+	poly(ci, PackedVector2Array([B.call(1.24, 0.0), B.call(1.5, 0.08), B.call(1.26, 0.22)]), tipc, 1.6)
+	var open := 1.0
+	if snap >= 0.0:
+		open = 0.0 if snap < 0.6 else (snap - 0.6) / 0.4
+	var hinge: Vector2 = B.call(0.78, -0.12)
+	var reach: Vector2 = Vector2(0.68 * f, 0.1) * r
+	var along: Vector2 = reach.rotated(-1.0 * f * open)
+	var side := Vector2(-along.y, along.x).normalized() * r * 0.11 * (-f)
+	poly(ci, PackedVector2Array([hinge + side, hinge + along * 0.6 + side * 0.9, hinge + along,
+		hinge + along * 0.6 - side * 0.5, hinge - side * 0.6]), claw, 1.6)
+	ci.draw_circle(hinge, r * 0.06, ink)
+	# the snap: a white-hot flash at the tip and the shock ring leaving it
+	if snap >= 0.0 and snap < 0.75:
+		var tip: Vector2 = B.call(1.52, 0.08)
+		var k: float = snap / 0.75
+		ci.draw_circle(tip, r * (0.32 - 0.22 * k), Color(1.0, 0.98, 0.85, 1.0 - k))
+		ci.draw_arc(tip, r * (0.25 + 0.9 * k), 0.0, TAU, 20, Color(0.85, 0.96, 1.0, 0.9 * (1.0 - k)), maxf(1.2, r * 0.08), true)
+		for i in 6:
+			var a: float = TAU * float(i) / 6.0 + 0.3
+			ci.draw_line(tip + Vector2(cos(a), sin(a)) * r * 0.12, tip + Vector2(cos(a), sin(a)) * r * (0.3 + 0.3 * (1.0 - k)),
+				Color(1.0, 0.95, 0.7, 1.0 - k), maxf(1.0, r * 0.05), true)
+	# the kick: rush lines out in front as it skids backwards
+	if bool(pose.get("kick", false)):
+		for i in 3:
+			var y: float = -0.25 + 0.25 * float(i)
+			ci.draw_line(P.call(1.7, y), P.call(2.1, y), Color(1, 1, 1, 0.55), maxf(1.0, r * 0.06), true)
+	ink = keep
+
+
 ## The Elf Archer, side view: a slim figure in a green hood and tunic, a long
 ## pointed ear out of the hood, a quiver on her back and a longbow held out in
 ## front. draw 0..1 is how far the string is pulled back (an arrow nocked
@@ -2353,6 +3034,122 @@ static func elf_archer(ci: CanvasItem, r: float, facing: float, t: float, draw: 
 		ci.draw_line(hand, mid + P.call(0.25, 0.0), Color(0.82, 0.74, 0.55), maxf(1.0, r * 0.06), true)
 		ci.draw_colored_polygon(PackedVector2Array([mid + P.call(0.36, 0.0), mid + P.call(0.24, -0.07),
 			mid + P.call(0.24, 0.07)]), Color(0.75, 0.77, 0.82))
+	ink = keep
+
+
+## Archibald, the bard archer, side view: a blond elf in a brown hat with a
+## long yellow feather, an olive cape trimmed with white fur, a red-and-green
+## plaid kilt and tall brown boots. His bow is a yazh: a peacock-headed wooden
+## neck rising from a round drum, strings fanned between them, held out in
+## front. draw 0..1 pulls the middle string back to his hand with an arrow on
+## it (nocked from 0.15 on); the unit sets it from the shot clock.
+static func archibald(ci: CanvasItem, r: float, facing: float, t: float, draw: float = 0.0,
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var cape := Color(0.5, 0.48, 0.24)
+	var fur := Color(0.95, 0.93, 0.87)
+	var shirt := Color(0.86, 0.78, 0.62)
+	var plaid := Color(0.62, 0.18, 0.16)
+	var skin := Color(0.96, 0.84, 0.72)
+	var hair := Color(0.97, 0.88, 0.56)
+	var leather := Color(0.52, 0.32, 0.18)
+	var wood := Color(0.6, 0.3, 0.14)
+	var bob: float = sin(t * 3.0) * r * 0.03
+	# the cape hanging behind, fur along its hem
+	var hem_l: Vector2 = P.call(-0.7, 0.5)
+	var hem_r: Vector2 = P.call(-0.05, 0.5)
+	poly(ci, PackedVector2Array([P.call(-0.2, -0.62), hem_l, hem_r]), cape)
+	ci.draw_line(hem_l, hem_r, fur, r * 0.1, true)
+	# legs in tall boots with turned-down cuffs
+	for lx in [-0.14, 0.18]:
+		ci.draw_line(P.call(lx, 0.42), P.call(lx * 1.2, 0.98), leather, r * 0.22, true)
+		ci.draw_line(P.call(lx - 0.13, 0.64), P.call(lx + 0.13, 0.64), leather.lightened(0.18), r * 0.12, true)
+	# shirt, then the plaid kilt over the hips with its checks, then the belt
+	poly(ci, PackedVector2Array([P.call(-0.34, -0.56), P.call(0.34, -0.56), P.call(0.4, 0.12), P.call(-0.4, 0.12)]), shirt)
+	poly(ci, PackedVector2Array([P.call(-0.44, 0.08), P.call(0.44, 0.08), P.call(0.52, 0.5), P.call(-0.52, 0.5)]), plaid)
+	for k in 3:
+		var gx: float = -0.3 + 0.3 * float(k)
+		ci.draw_line(P.call(gx, 0.1), P.call(gx * 1.15, 0.48), Color(0.2, 0.36, 0.2), maxf(1.0, r * 0.05), true)
+	ci.draw_line(P.call(-0.48, 0.3), P.call(0.48, 0.3), Color(0.2, 0.36, 0.2), maxf(1.0, r * 0.05), true)
+	ci.draw_line(P.call(-0.44, 0.08), P.call(0.44, 0.08), leather, r * 0.12, true)
+	ci.draw_circle(P.call(0.06, 0.08), r * 0.07, Color(0.45, 0.78, 0.72))
+	# the cape's shoulder capelet with its fur collar
+	poly(ci, PackedVector2Array([P.call(-0.42, -0.6), P.call(0.36, -0.6), P.call(0.3, -0.2), P.call(-0.5, -0.24)]), cape)
+	ci.draw_line(P.call(-0.36, -0.62), P.call(0.3, -0.62), fur, r * 0.14, true)
+	# head: face, the long ear, blond hair under the hat
+	var hc: Vector2 = P.call(0.06, -0.92) + Vector2(0.0, bob)
+	poly(ci, PackedVector2Array([hc + P.call(-0.14, -0.06), hc + P.call(-0.58, -0.28), hc + P.call(-0.2, 0.1)]), skin, 1.6)
+	ellipse(ci, hc, r * 0.33, r * 0.35, skin)
+	ci.draw_line(hc + P.call(-0.28, -0.08), hc + P.call(-0.24, 0.3), hair, r * 0.15, true)
+	ci.draw_line(hc + P.call(0.1, -0.24), hc + P.call(0.28, -0.08), hair, r * 0.1, true)
+	ci.draw_circle(hc + P.call(0.16, -0.02), r * 0.055, Color(0.2, 0.42, 0.48))
+	# the hat: a wide brim, a peaked crown, a band, and the long feather back
+	var brim: Vector2 = hc + P.call(0.0, -0.22)
+	ci.draw_line(brim + P.call(-0.5, 0.04), brim + P.call(0.52, -0.04), Color(0.5, 0.26, 0.16), r * 0.12, true)
+	poly(ci, PackedVector2Array([brim + P.call(-0.3, 0.0), brim + P.call(-0.08, -0.42), brim + P.call(0.34, -0.02)]),
+		Color(0.6, 0.32, 0.2), 1.6)
+	ci.draw_line(brim + P.call(-0.26, -0.06), brim + P.call(0.3, -0.07), plaid, r * 0.07, true)
+	var quill := PackedVector2Array()
+	for i in 7:
+		var s: float = float(i) / 6.0
+		quill.append(brim + P.call(-0.1 - 0.75 * s, -0.12 - 0.3 * s + 0.25 * s * s))
+	ci.draw_polyline(quill, Color(0.92, 0.74, 0.25), r * 0.13, true)
+	ci.draw_polyline(quill, Color(0.75, 0.55, 0.15), maxf(1.0, r * 0.03), true)
+	# the yazh held out in front: a round drum below, a neck curving up behind
+	# the strings to a peacock head looking forward
+	var drum_c: Vector2 = P.call(0.78, 0.22)
+	var drum_r: float = r * 0.3
+	var bowl := PackedVector2Array()
+	for i in 11:
+		var a: float = PI * float(i) / 10.0
+		bowl.append(drum_c + Vector2(cos(a) * drum_r, sin(a) * drum_r * 0.9))
+	poly(ci, bowl, wood, 1.6)
+	ci.draw_line(drum_c - Vector2(drum_r, 0), drum_c + Vector2(drum_r, 0), Color(0.82, 0.72, 0.56), r * 0.08, true)
+	ci.draw_line(drum_c + Vector2(-drum_r, r * 0.05), drum_c + Vector2(drum_r, r * 0.05), Color(0.8, 0.66, 0.32),
+		maxf(1.0, r * 0.03), true)
+	var base: Vector2 = P.call(0.56, 0.18)
+	var crook: Vector2 = P.call(0.4, -0.55)
+	var top: Vector2 = P.call(0.62, -1.08)
+	var neck := PackedVector2Array()
+	for i in 13:
+		var s: float = float(i) / 12.0
+		neck.append(base.lerp(crook, s).lerp(crook.lerp(top, s), s))
+	ci.draw_polyline(neck, ink, r * 0.15 + 2.0, true)
+	ci.draw_polyline(neck, wood, r * 0.15, true)
+	# the peacock: head, beak forward, a three-feather crest
+	ci.draw_circle(top, r * 0.1, wood)
+	ci.draw_arc(top, r * 0.1, 0.0, TAU, 14, ink, 1.4, true)
+	poly(ci, PackedVector2Array([top + P.call(0.07, -0.03), top + P.call(0.24, 0.02), top + P.call(0.07, 0.05)]),
+		Color(0.85, 0.66, 0.3), 1.0)
+	ci.draw_circle(top + P.call(0.03, -0.02), maxf(1.0, r * 0.025), Color(0.1, 0.08, 0.06))
+	for k in 3:
+		var cr: Vector2 = top + P.call(-0.04 + 0.05 * float(k), -0.1)
+		var tip: Vector2 = cr + P.call(-0.05 + 0.05 * float(k), -0.14)
+		ci.draw_line(cr, tip, wood.darkened(0.2), maxf(1.0, r * 0.03), true)
+		ci.draw_circle(tip, maxf(1.0, r * 0.035), Color(0.2, 0.55, 0.55))
+	# the strings: fanned from the neck to the drum face; the second is the
+	# bowstring, pulled back to the hand by `draw`
+	var d: float = clampf(draw, 0.0, 1.0)
+	var hand: Vector2 = P.call(lerpf(0.62, 0.1, d), -0.3)
+	for k in 4:
+		var s: float = 0.28 + 0.16 * float(k)
+		var from: Vector2 = neck[int(round(s * 12.0))]
+		var to: Vector2 = drum_c + Vector2((-0.6 + 0.4 * float(k)) * drum_r * f, 0.0)
+		if k == 1:
+			ci.draw_polyline(PackedVector2Array([from, hand, to]), Color(0.95, 0.93, 0.85), maxf(1.0, r * 0.035), true)
+		else:
+			ci.draw_line(from, to, Color(0.95, 0.93, 0.85, 0.85), maxf(1.0, r * 0.025), true)
+	# the arms: one round the neck, one on the string
+	ci.draw_line(P.call(0.18, -0.45), crook + P.call(0.04, 0.05), shirt.darkened(0.1), r * 0.13, true)
+	ci.draw_line(P.call(-0.05, -0.42), hand, shirt.darkened(0.1), r * 0.13, true)
+	ci.draw_circle(hand, r * 0.07, skin)
+	if d > 0.15:
+		ci.draw_line(hand, hand + P.call(0.75, 0.0), Color(0.82, 0.74, 0.55), maxf(1.0, r * 0.06), true)
+		ci.draw_colored_polygon(PackedVector2Array([hand + P.call(0.86, 0.0), hand + P.call(0.74, -0.07),
+			hand + P.call(0.74, 0.07)]), Color(0.75, 0.77, 0.82))
 	ink = keep
 
 
@@ -2497,6 +3294,123 @@ static func ballista(ci: CanvasItem, r: float, facing: float, t: float, o: Dicti
 ## A slab of a sword from hilt to tip, w wide: one straight edge, one slanted
 ## point, a dark grip behind the guard. Used on Laniakea's back and, by the
 ## unit itself, for the blade in mid-swing.
+## The Lich: a crowned skull in a hood, a rotted robe that trails off into rags
+## instead of legs (he hovers), bone hands, green fire in the sockets. With
+## `swinging` the scythe is out of his hands (the unit draws the sweep).
+static func lich(ci: CanvasItem, r: float, facing: float, t: float, swinging: bool = false,
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var robe := Color(0.2, 0.24, 0.26)
+	var robe_lit := Color(0.3, 0.36, 0.36)
+	var bone := Color(0.92, 0.89, 0.78)
+	var glow := Color(0.55, 1.0, 0.65)
+	var gold := Color(0.82, 0.66, 0.24)
+	var hover: float = sin(t * 2.2) * r * 0.06
+	var H := Vector2(0.0, hover)
+	# a pale under-glow on the ground where he floats
+	ci.draw_circle(P.call(0.0, 1.0), r * 0.5, Color(glow.r, glow.g, glow.b, 0.12))
+	# the robe: wide at the hem, torn into points that sway
+	var hem := PackedVector2Array([P.call(-0.36, -0.55) + H])
+	for i in 7:
+		var k: float = float(i) / 6.0
+		var x: float = -0.62 + 1.24 * k
+		var sway: float = sin(t * 3.0 + k * 5.0) * 0.06
+		var y: float = 0.78 + (0.22 if i % 2 == 0 else 0.0)
+		hem.append(P.call(x + sway, y) + H)
+	hem.append(P.call(0.36, -0.55) + H)
+	poly(ci, hem, robe)
+	# a lit fold down the front
+	poly(ci, PackedVector2Array([P.call(0.02, -0.45) + H, P.call(0.24, -0.4) + H, P.call(0.3, 0.8) + H,
+		P.call(0.1, 0.92) + H]), robe_lit, 0.0)
+	# ribs showing through a tear in the chest
+	for k in 3:
+		var ry: float = -0.3 + 0.13 * float(k)
+		ci.draw_line(P.call(-0.2, ry) + H, P.call(0.04, ry + 0.03) + H, bone, maxf(1.0, r * 0.06), true)
+	# the hood, the skull inside it, and the crown over the hood
+	var hc: Vector2 = P.call(0.04, -0.82) + H
+	poly(ci, PackedVector2Array([hc + P.call(-0.46, 0.34), hc + P.call(-0.42, -0.2), hc + P.call(-0.06, -0.46),
+		hc + P.call(0.34, -0.3), hc + P.call(0.46, 0.34)]), robe)
+	ellipse(ci, hc + P.call(0.06, 0.04), r * 0.27, r * 0.3, bone, 1.6)
+	# sockets with green fire, the nose, and a row of teeth
+	for ex in [-0.04, 0.16]:
+		ci.draw_circle(hc + P.call(ex, -0.02), r * 0.085, Color(0.08, 0.06, 0.1))
+		var flick: float = 0.75 + 0.25 * sin(t * 9.0 + ex * 20.0)
+		ci.draw_circle(hc + P.call(ex, -0.03), r * 0.05 * flick, glow)
+	poly(ci, PackedVector2Array([hc + P.call(0.06, 0.06), hc + P.call(0.1, 0.13), hc + P.call(0.02, 0.13)]),
+		Color(0.08, 0.06, 0.1), 0.0)
+	for k in 4:
+		var tx: float = -0.04 + 0.07 * float(k)
+		ci.draw_line(hc + P.call(tx, 0.2), hc + P.call(tx, 0.27), Color(0.35, 0.3, 0.26), maxf(1.0, r * 0.025), true)
+	var crown := PackedVector2Array([hc + P.call(-0.3, -0.32), hc + P.call(-0.3, -0.52), hc + P.call(-0.18, -0.4),
+		hc + P.call(-0.04, -0.62), hc + P.call(0.1, -0.4), hc + P.call(0.24, -0.54), hc + P.call(0.3, -0.3)])
+	poly(ci, crown, gold, 1.6)
+	ci.draw_circle(hc + P.call(-0.04, -0.4), r * 0.05, glow)
+	# sleeves and bone hands. At rest the scythe lies over his near shoulder:
+	# the haft from his front hand up past his neck, the head behind his back
+	# with the blade hanging down
+	var grip_lo: Vector2 = P.call(0.4, 0.05) + H
+	var grip_hi: Vector2 = P.call(0.16, -0.38) + H
+	ci.draw_line(P.call(-0.2, -0.45) + H, grip_hi, robe, r * 0.2, true)
+	ci.draw_line(P.call(0.2, -0.35) + H, grip_lo, robe, r * 0.2, true)
+	if not swinging:
+		var butt: Vector2 = P.call(0.62, 0.45) + H
+		var head: Vector2 = P.call(-0.78, -1.05) + H
+		reaper_scythe(ci, butt, head, f, r * 0.9, ink_col)
+	for g in [grip_lo, grip_hi]:
+		ci.draw_circle(g, r * 0.1, bone)
+		ci.draw_arc(g, r * 0.1, 0.0, TAU, 16, ink, 1.4, true)
+	ink = keep
+
+
+## A scythe from the grip end of its pole to its head: a long dark haft and a
+## curved blade off the head, curling toward `side` (+1 / -1 across the haft).
+## w is the blade's size.
+static func reaper_scythe(ci: CanvasItem, grip: Vector2, tip: Vector2, side: float, w: float,
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var d := tip - grip
+	if d.length() < 0.01:
+		ink = keep
+		return
+	var n := d.normalized()
+	var o := n.orthogonal() * (side if absf(side) > 0.01 else 1.0)
+	ci.draw_line(grip, tip, ink, w * 0.16 + 2.0, true)
+	ci.draw_line(grip, tip, Color(0.34, 0.24, 0.18), w * 0.16, true)
+	# the blade: a crescent off the head, sweeping back down the haft
+	var L: float = w * 1.5
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in 9:
+		var k: float = float(i) / 8.0
+		var p: Vector2 = tip + o * L * k - n * L * 0.5 * k * k
+		outer.append(p + n * w * 0.12 * (1.0 - k))
+		inner.append(p - n * w * 0.26 * (1.0 - k) * (1.0 - k * 0.3))
+	inner.reverse()
+	var blade := outer + inner
+	poly(ci, blade, Color(0.74, 0.8, 0.78), 1.6)
+	ci.draw_polyline(outer, Color(0.95, 1.0, 0.96, 0.8), maxf(1.0, w * 0.05), true)
+	# the collar where the blade meets the haft
+	ci.draw_line(tip - n * w * 0.12, tip + n * w * 0.12, Color(0.3, 0.3, 0.36), w * 0.24, true)
+	ink = keep
+
+
+## A soul: a pale green flame with a wisp of a tail and two dark eyes.
+static func soul_wisp(ci: CanvasItem, at: Vector2, r: float, t: float) -> void:
+	var glow := Color(0.6, 1.0, 0.72)
+	ci.draw_circle(at, r * 1.8, Color(glow.r, glow.g, glow.b, 0.18))
+	for i in 3:
+		var k: float = float(i + 1) / 3.0
+		var tail: Vector2 = at + Vector2(sin(t * 5.0 + k * 2.0) * r * 0.4, r * (0.6 + 0.7 * k))
+		ci.draw_circle(tail, r * (0.75 - 0.2 * float(i)), Color(glow.r, glow.g, glow.b, 0.6 - 0.15 * float(i)))
+	ci.draw_circle(at, r, Color(0.85, 1.0, 0.9, 0.95))
+	ci.draw_circle(at + Vector2(-r * 0.32, -r * 0.1), r * 0.16, Color(0.1, 0.25, 0.15, 0.85))
+	ci.draw_circle(at + Vector2(r * 0.32, -r * 0.1), r * 0.16, Color(0.1, 0.25, 0.15, 0.85))
+
+
 static func greatsword(ci: CanvasItem, hilt: Vector2, tip: Vector2, w: float, ink_col: Color = OUTLINE) -> void:
 	var keep := ink
 	ink = ink_col
@@ -3881,7 +4795,7 @@ const HORSE_SHADE := Color(0.08, 0.07, 0.08)
 const VALK_STEEL := Color(0.8, 0.82, 0.88)
 const VALK_STEEL_DARK := Color(0.52, 0.55, 0.62)
 const VALK_SKIN := Color(0.96, 0.8, 0.68)
-const VALK_HAIR := Color(0.97, 0.84, 0.5)
+const VALK_HAIR := Color(0.78, 0.2, 0.12)
 const VALK_LEATHER := Color(0.42, 0.26, 0.16)
 
 
@@ -4027,6 +4941,36 @@ static func valkyrie(ci: CanvasItem, r: float, facing: float, t: float, pose: Di
 		ci.draw_line(V.call(w0), V.call(w1), ink, r * 0.07 + 1.6, true)
 		ci.draw_line(V.call(w0), V.call(w1), Color(0.98, 0.98, 1.0), r * 0.07, true)
 	ci.draw_circle(V.call(hd + side * 0.09 - up * 0.02), r * 0.028, Color(0.15, 0.2, 0.35))
+	# twirling: her hand up over her helm and the lance, held at its middle,
+	# spinning round it flat overhead (an ellipse, seen from the side).
+	# twirl = how far round, in turns; below 0, no twirl
+	var twirl: float = float(pose.get("twirl", -1.0))
+	if twirl >= 0.0:
+		var ang: float = TAU * twirl
+		var tdir := Vector2(cos(ang), sin(ang) * 0.32)
+		# the arm goes up in front of her face, elbow out, so the helm shows
+		var thand: Vector2 = hd + up * 0.4 + side * 0.3
+		var telbow: Vector2 = shoulder + side * 0.36 + up * 0.12
+		# the sweep it leaves: a faint ring traced overhead
+		var ring := PackedVector2Array()
+		for i in 25:
+			var a4: float = TAU * float(i) / 24.0
+			ring.append(V.call(thand + Vector2(cos(a4), sin(a4) * 0.32) * 0.95))
+		ci.draw_polyline(ring, Color(1, 1, 1, 0.22), maxf(1.0, r * 0.05), true)
+		var tarm := PackedVector2Array([V.call(shoulder + side * 0.1), V.call(telbow), V.call(thand)])
+		ci.draw_polyline(tarm, ink, r * 0.13 + 2.0, true)
+		ci.draw_polyline(tarm, VALK_STEEL_DARK, r * 0.13, true)
+		var tbutt: Vector2 = thand - tdir * 0.8
+		var ttip: Vector2 = thand + tdir * 0.95
+		ci.draw_line(V.call(tbutt), V.call(ttip), ink, r * 0.08 + 2.0, true)
+		ci.draw_line(V.call(tbutt), V.call(ttip), LANCE_WOOD, r * 0.08, true)
+		var tn := Vector2(-tdir.y, tdir.x).normalized()
+		var td: Vector2 = tdir.normalized()
+		poly(ci, PackedVector2Array([V.call(ttip - td * 0.05 + tn * 0.06), V.call(ttip + tdir * 0.28),
+			V.call(ttip - td * 0.05 - tn * 0.06)]), VALK_STEEL, 1.4)
+		circle(ci, V.call(thand), r * 0.08, VALK_STEEL_DARK, 1.2)
+		ink = keep
+		return
 	# the lance: upright at rest, couched level for the charge; a strike drives it on
 	var rest := Vector2(0.28, -1.0).normalized()
 	var level := Vector2(1.0, 0.08).normalized()
@@ -4287,6 +5231,92 @@ static func anthill(ci: CanvasItem, r: float, t: float, ink_col: Color = OUTLINE
 	ink = keep
 
 
+## A raised raptor skeleton, side view, the Lich's: a long skull full of teeth
+## with a glint in the socket, an S of neck bones, a ribcage under a level
+## spine, a stiff tail held straight out behind for balance, little clawed arms,
+## and two long legs that run on their toes with the sickle claw held up.
+static func raptorbones(ci: CanvasItem, r: float, facing: float, t: float, ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var bone := Color(0.93, 0.92, 0.82)
+	var dark := Color(0.08, 0.06, 0.1)
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var g: float = sin(t * 13.0)
+	var bob: float = absf(g) * -0.05
+	var B := func(a: Vector2, b: Vector2, w: float) -> void:
+		ci.draw_line(a, b, ink, w + 2.0, true)
+		ci.draw_line(a, b, bone, w, true)
+	var hip: Vector2 = P.call(-0.08, -0.05 + bob)
+	# a leg: thigh forward, shin back, the long foot bone, toes on the ground and
+	# the sickle claw cocked up off the second toe
+	var leg := func(swing: float, w: float) -> void:
+		var knee: Vector2 = hip + P.call(0.2 + 0.12 * swing, 0.32)
+		var ankle: Vector2 = knee + P.call(-0.22 + 0.08 * swing, 0.26)
+		var toe: Vector2 = P.call(0.1 + 0.22 * swing, 0.62)
+		B.call(hip, knee, w * 1.2)
+		B.call(knee, ankle, w)
+		B.call(ankle, toe, w * 0.85)
+		B.call(toe, toe + P.call(0.12, 0.0), w * 0.6)
+		var claw := PackedVector2Array([ankle.lerp(toe, 0.85), toe + P.call(0.02, -0.16), toe + P.call(0.12, -0.12)])
+		ci.draw_polyline(claw, ink, w * 0.6 + 2.0, true)
+		ci.draw_polyline(claw, bone, w * 0.6, true)
+	# far leg first
+	leg.call(-g, r * 0.07)
+	# the tail: straight back, tapering, a wag at the tip
+	var tail := PackedVector2Array()
+	for i in 8:
+		var k: float = float(i) / 7.0
+		tail.append(hip + P.call(-0.15 - 0.85 * k, -0.08 * k + sin(t * 6.5 + k * 3.0) * 0.06 * k * k))
+	ci.draw_polyline(tail, ink, r * 0.11 + 2.0, true)
+	ci.draw_polyline(tail, bone, r * 0.11, true)
+	for i in range(1, 7):
+		var tp: Vector2 = tail[i]
+		ci.draw_line(tp + P.call(0.0, -0.05), tp + P.call(-0.03, 0.06 - 0.005 * float(i)), bone.darkened(0.2), maxf(1.0, r * 0.035), true)
+	# the spine, hip to shoulder, and the ribs hanging under it
+	var shoulder: Vector2 = P.call(0.2, -0.22 + bob)
+	ci.draw_line(hip, shoulder, ink, r * 0.13 + 2.0, true)
+	ci.draw_line(hip, shoulder, bone, r * 0.13, true)
+	for i in 4:
+		var k: float = float(i) / 3.0
+		var top: Vector2 = hip.lerp(shoulder, 0.25 + 0.6 * k)
+		var bot: Vector2 = top + P.call(-0.04, 0.2 + 0.08 * sin(k * PI))
+		ci.draw_line(top, bot, ink, r * 0.06 + 1.6, true)
+		ci.draw_line(top, bot, bone, r * 0.06, true)
+	ellipse(ci, hip, r * 0.13, r * 0.09, bone, 1.4)
+	# the arms: short, folded, three claws
+	var elbow: Vector2 = shoulder + P.call(0.04, 0.2)
+	var wrist: Vector2 = elbow + P.call(0.14, -0.02)
+	B.call(shoulder + P.call(-0.02, 0.04), elbow, r * 0.05)
+	B.call(elbow, wrist, r * 0.045)
+	for c in 3:
+		ci.draw_line(wrist, wrist + P.call(0.07, 0.03 + 0.04 * float(c)), ink, maxf(1.0, r * 0.03), true)
+	# the neck: an S of vertebrae up to the skull
+	var neck := PackedVector2Array([shoulder, shoulder + P.call(0.08, -0.16), shoulder + P.call(0.04, -0.32),
+		shoulder + P.call(0.14, -0.44)])
+	ci.draw_polyline(neck, ink, r * 0.1 + 2.0, true)
+	ci.draw_polyline(neck, bone, r * 0.1, true)
+	# the skull: long and low, a big socket with the Lich's green glint, a
+	# window in front of it, and a jaw that snaps with the stride
+	var sk: Vector2 = neck[3]
+	var snap: float = maxf(0.0, g) * 0.08
+	var jaw := PackedVector2Array([sk + P.call(0.0, 0.06), sk + P.call(0.56, 0.06 + snap), sk + P.call(0.52, 0.14 + snap),
+		sk + P.call(0.04, 0.16)])
+	poly(ci, jaw, bone, 1.4)
+	var head := PackedVector2Array([sk + P.call(-0.1, 0.02), sk + P.call(-0.06, -0.14), sk + P.call(0.16, -0.2),
+		sk + P.call(0.62, -0.06), sk + P.call(0.64, 0.04), sk + P.call(0.04, 0.08)])
+	poly(ci, head, bone, 1.6)
+	for i in 5:
+		var tx: Vector2 = sk + P.call(0.16 + 0.1 * float(i), 0.05)
+		ci.draw_line(tx, tx + P.call(0.0, 0.06), Color(0.98, 0.97, 0.9), maxf(1.0, r * 0.035), true)
+	ci.draw_circle(sk + P.call(0.1, -0.06), r * 0.075, dark)
+	ci.draw_circle(sk + P.call(0.11, -0.07), r * 0.032, Color(0.6, 1.0, 0.55))
+	ellipse(ci, sk + P.call(0.3, -0.04), r * 0.07, r * 0.04, dark, 0.0)
+	# near leg over the body
+	leg.call(g, r * 0.08)
+	ink = keep
+
+
 ## A raised rat skeleton, side view: skull with long incisors, a hunched spine
 ## with hanging ribs, thin legs and a long tail of vertebrae.
 static func ratbones(ci: CanvasItem, r: float, facing: float, t: float, ink_col: Color = OUTLINE) -> void:
@@ -4303,7 +5333,7 @@ static func ratbones(ci: CanvasItem, r: float, facing: float, t: float, ink_col:
 	var tail := PackedVector2Array()
 	for i in 7:
 		var k: float = float(i) / 6.0
-		tail.append(P.call(-0.5 - 0.9 * k, 0.1 + 0.12 * k + sin(t * 6.0 + k * 4.0) * 0.08 * k))
+		tail.append(P.call(-0.5 - 0.9 * k, 0.1 + 0.12 * k + sin(t * 7.0 + k * 4.0) * 0.08 * k))
 	ci.draw_polyline(tail, ink, r * 0.1 + 2.0, true)
 	ci.draw_polyline(tail, bone, r * 0.1, true)
 	# far legs
@@ -4685,6 +5715,8 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 			creature(ci, "neko", r * 0.75, 1.0, t)
 		"ratbones":
 			creature(ci, "ratbones", r, 1.0, t)
+		"raptorbones":
+			creature(ci, "raptorbones", r * 0.85, 1.0, t)
 		"gilgamesh":
 			gil_pair(ci, c, r * 0.8, t)
 		"enkidu":
@@ -4700,6 +5732,25 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 		"elf":
 			# the hood and bow stand above her: shrink a little to keep them on the card
 			creature(ci, "elf", r * 0.85, 1.0, t)
+		"archibald":
+			# the hat feather and the peacock crest stand tall: shrink to fit
+			creature(ci, "archibald", r * 0.8, 1.0, t)
+		"lich":
+			# the crown and the scythe's head stand tall: shrink to fit
+			creature(ci, "lich", r * 0.72, 1.0, t)
+		"ammit":
+			# the snout and the tail reach well out: shrink to fit
+			creature(ci, "ammit", r * 0.46, 1.0, t)
+		"beetle":
+			creature(ci, "beetle", r * 0.62, 1.0, t)
+		"culverin":
+			# the barrel reaches well out: shrink to fit
+			creature(ci, "culverin", r * 0.62, 1.0, t)
+		"mantisshrimp":
+			creature(ci, "mantisshrimp", r * 0.55, 1.0, t)
+		"shrimp":
+			# the claw and the tail fan reach well out: shrink to fit
+			creature(ci, "shrimp", r * 0.5, 1.0, t)
 		"militia":
 			creature(ci, "militia", r * 0.85, 1.0, t)
 		"brawler":
@@ -4732,6 +5783,9 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 			creature(ci, "penny", r, 1.0, t)
 		"pen":
 			creature(ci, "pen", r, 1.0, t)
+		"moose":
+			# long legs and a rack of antlers: shrink to keep both on the card
+			creature(ci, "moose", r * 0.62, 1.0, t)
 		"troll":
 			# the tree reaches well past him: shrink so the crown stays on the card
 			creature(ci, "troll", r * 0.55, 1.0, t)

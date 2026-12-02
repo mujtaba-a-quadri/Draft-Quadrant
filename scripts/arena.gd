@@ -66,7 +66,7 @@ const GOBLIN_DMG := 30.0
 ## Man-Mantis. The last two are aimed: the button arms them, the next click on a
 ## unit fires them (use_ability_on).
 const ABILITIES := ["tentacle", "shiesty", "flame", "drone"]
-const AIMED_ABILITIES := ["flame", "drone"]
+const AIMED_ABILITIES := ["tentacle", "flame", "drone"]
 ## Flammenmeister (1 gold): on a friendly unit, FLAME_REGEN hp a second for
 ## FLAME_REGEN_TIME s; on an enemy unit, a firebolt from his tower with
 ## FLAME_BOLT_BURN burn (the Firebolt card's is 60).
@@ -121,6 +121,16 @@ func add_armor(team: int, n: float) -> void:
 
 func has_relic(team: int, id: String) -> bool:
 	return team >= 0 and team <= 1 and (relics[team] as Array).has(id)
+
+
+## How many cards `team`'s hand holds: HAND_MAX, plus any relic's hand_bonus
+## (the Bottomless Satchel).
+func hand_cap(team: int) -> int:
+	var n := HAND_MAX
+	if team >= 0 and team <= 1:
+		for id in relics[team]:
+			n += int(RELIC_DB.get_relic(String(id)).get("hand_bonus", 0))
+	return n
 
 
 ## The start-of-fight relics: Puissance, Armor, the commander's heal.
@@ -374,18 +384,151 @@ func _draw_relics() -> void:
 			_draw_relic_tip(String(h["id"]), h["c"] + Vector2(float(h["r"]) + 10.0, -float(h["r"])))
 
 
-func _draw_relic_tip(id: String, at: Vector2) -> void:
+const RELIC_TIP_W := 280.0
+
+
+## A relic's name and text in a box with its top-left at `at`, kept on screen
+## (and left of `max_x`, when one is given).
+func _draw_relic_tip(id: String, at: Vector2, max_x: float = -1.0) -> void:
 	var font := ThemeDB.fallback_font
-	var w := 280.0
+	var w := RELIC_TIP_W
 	var body := String(RELIC_DB.get_relic(id).get("text", ""))
 	var body_h: float = font.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 13).y
 	var box := Rect2(at, Vector2(w, 34.0 + body_h))
+	var right: float = max_x if max_x > 0.0 else get_viewport_rect().size.x
+	box.position.x = clampf(box.position.x, 4.0, right - w - 4.0)
 	draw_rect(box, Color(0.08, 0.07, 0.11, 0.96), true)
 	draw_rect(box, Color(1.0, 0.88, 0.5, 0.9), false, 2.0)
 	draw_string(font, box.position + Vector2(10.0, 22.0), RELIC_DB.relic_name(id), HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 16,
 		Color(1.0, 0.9, 0.6))
 	draw_multiline_string(font, box.position + Vector2(10.0, 42.0), body, HORIZONTAL_ALIGNMENT_LEFT, w - 20.0, 13, -1,
 		Color(0.9, 0.9, 0.92))
+
+
+## The opponent's corner of the HUD. Hand hidden (view 0): their cards as small
+## backs along the top above their half, with "cards / hand size" at its right
+## end, and their relics down the column on the right, mirrored from yours.
+## Tab (view 1): the two swap. The column is their hand face up (HandPanel 1)
+## and the relics sit small along the top, ring and count still showing, named
+## only under the mouse.
+const OPP_TOP := Rect2(976.0, 6.0, 392.0, 46.0)
+const OPP_COLUMN := Rect2(1382.0, 56.0, 214.0, 700.0)
+## the opponent's relic icons as last drawn, for the tooltip and tests: [{id, c, r}]
+var enemy_relic_hits: Array = []
+
+
+func _draw_opponent_corner() -> void:
+	enemy_relic_hits = []
+	if view_mode == 0:
+		_draw_enemy_backs()
+		_draw_enemy_relic_column()
+	else:
+		_draw_enemy_relic_strip()
+	var m := get_global_mouse_position()
+	for h in enemy_relic_hits:
+		var c: Vector2 = h["c"]
+		var r: float = float(h["r"])
+		if m.distance_to(c) > r:
+			continue
+		if view_mode == 0:
+			# left of the medal, out of the column
+			_draw_relic_tip(String(h["id"]), Vector2(c.x - r - 10.0 - RELIC_TIP_W, c.y - r))
+		else:
+			# under the medal, short of the column (which draws over the arena)
+			_draw_relic_tip(String(h["id"]), Vector2(c.x - RELIC_TIP_W * 0.5, c.y + r + 8.0), OPP_COLUMN.position.x - 4.0)
+
+
+## Their hand, face down: one small back per card, packed against the count.
+func _draw_enemy_backs() -> void:
+	var font := ThemeDB.fallback_font
+	var cap: int = hand_cap(1)
+	var n: int = (hands[1] as Array).size()
+	# cards still waiting to be dealt in are not in the hand yet, to the eye
+	if panels.size() == 2 and is_instance_valid(panels[1]):
+		n = maxi(0, n - (panels[1].deal_hidden as Array).size())
+	var count_w := 60.0
+	var right: float = OPP_TOP.end.x - count_w - 8.0
+	var bw := 24.0
+	var bh := 38.0
+	var step := bw + 5.0
+	var room: float = right - OPP_TOP.position.x
+	if float(n) * step > room:
+		step = (room - bw) / maxf(1.0, float(n - 1))
+	var y: float = OPP_TOP.get_center().y - bh * 0.5
+	for i in n:
+		_draw_mini_back(Rect2(right - bw - float(n - 1 - i) * step, y, bw, bh))
+	var full: bool = n >= cap
+	draw_string(font, Vector2(OPP_TOP.end.x - count_w, OPP_TOP.get_center().y + 7.0), "%d / %d" % [n, cap],
+		HORIZONTAL_ALIGNMENT_RIGHT, count_w, 18, Color(1.0, 0.55, 0.45) if full else Color(0.9, 0.9, 0.95))
+
+
+## A card back the size of a fingernail: the hand's back (hand_card.gd) reduced
+## to its frame and its middle medallion.
+func _draw_mini_back(r: Rect2) -> void:
+	draw_rect(r, Color(0.1, 0.08, 0.09))
+	draw_rect(r.grow(-2.0), Color(0.92, 0.74, 0.2), false, 1.5)
+	draw_rect(r.grow(-4.5), Color(0.85, 0.15, 0.15), false, 1.0)
+	var c := r.get_center()
+	draw_circle(c, r.size.x * 0.24, Color(0.12, 0.1, 0.1))
+	draw_circle(c, r.size.x * 0.24, Color(0.92, 0.74, 0.2), false, 1.5)
+	draw_circle(c, r.size.x * 0.08, Color(0.85, 0.15, 0.15))
+
+
+## The column on the right, with the hand hidden: their relics, laid out like
+## yours (_draw_relics) but mirrored, medals at the right edge, names to their left.
+func _draw_enemy_relic_column() -> void:
+	var font := ThemeDB.fallback_font
+	var col := OPP_COLUMN
+	draw_rect(col, Color(0.1, 0.1, 0.14, 0.94), true)
+	draw_rect(Rect2(col.position, Vector2(col.size.x, 5.0)), team_color(1), true)
+	var gold := Color(1.0, 0.86, 0.55, 0.9)
+	draw_string(font, Vector2(col.position.x, col.position.y + 28.0), "RELICS", HORIZONTAL_ALIGNMENT_RIGHT,
+		col.size.x - 16.0, 13, gold)
+	var list: Array = relics[1]
+	if list.is_empty():
+		draw_string(font, Vector2(col.position.x, col.position.y + 52.0), "none", HORIZONTAL_ALIGNMENT_RIGHT,
+			col.size.x - 16.0, 13, Color(0.7, 0.7, 0.78, 0.7))
+		return
+	var two_cols: bool = list.size() > 6
+	var rad: float = 24.0 if two_cols else 26.0
+	var row_h: float = 66.0 if two_cols else 68.0
+	var right: float = col.end.x - 16.0
+	for i in list.size():
+		var id := String(list[i])
+		var ci: int = i % 2 if two_cols else 0
+		var row: int = int(i / 2) if two_cols else i
+		var c := Vector2(right - rad - float(ci) * 100.0, col.position.y + 46.0 + rad + float(row) * row_h)
+		_enemy_medal(id, c, rad)
+		if not two_cols:
+			var x0: float = col.position.x + 6.0
+			draw_string(font, Vector2(x0, c.y + 5.0), RELIC_DB.relic_name(id), HORIZONTAL_ALIGNMENT_RIGHT,
+				c.x - rad - 10.0 - x0, 14, Color(0.92, 0.9, 0.84))
+
+
+## Tab view: their relics in a row along the top above their half, right-aligned.
+func _draw_enemy_relic_strip() -> void:
+	var list: Array = relics[1]
+	if list.is_empty():
+		return
+	var rad := 14.0
+	var step := rad * 2.0 + 11.0
+	var n: int = list.size()
+	if float(n) * step > OPP_TOP.size.x:
+		step = (OPP_TOP.size.x - rad * 2.0) / maxf(1.0, float(n - 1))
+	var right: float = OPP_TOP.end.x - rad - 6.0
+	for i in n:
+		_enemy_medal(String(list[i]), Vector2(right - float(n - 1 - i) * step, OPP_TOP.get_center().y), rad)
+
+
+## One of the opponent's relics: medal, ring and count from their own timers.
+func _enemy_medal(id: String, c: Vector2, rad: float) -> void:
+	var prog: Array = relic_progress(1, id)
+	var empty := false
+	if RELIC_DB.get_relic(id).has("pearl"):
+		empty = int(pearl_state[1]) == PEARL_BANKED
+	DDArt.relic_medal(self, id, c, rad, float(prog[0]), int(prog[1]),
+		float(relic_glow.get("1:%s" % id, 0.0)), fight_t, empty)
+	enemy_relic_hits.append({"id": id, "c": c, "r": rad})
 
 
 ## Which parasite a drone that did `dealt` damage leaves behind.
@@ -449,6 +592,8 @@ var diamond_towers := false
 const TEAM_INK_DARKEN := 0.45
 
 var towers: Array = []
+## side 0's two side towers, left then right (a run carries their HP)
+var my_side_towers: Array = []
 var units: Array = []
 ## enemies that killed an ant lately: "antteam:id" -> {node, team, until (frame)}
 var ant_marks: Dictionary = {}
@@ -467,6 +612,14 @@ var next_card_id := 1
 ## The cards each player's deck is built from; empty means one of every card in
 ## DDCard.ORDER. Repeats are allowed.
 var deck_lists := [[], []]
+## Which copies are upgraded ("<name>+", DDCard.UPGRADE_MULT more HP and
+## damage): deck_upgrades runs parallel to deck_lists (a run's campfires), and
+## once the decks are dealt upgraded_ids holds the ids of those copies.
+var deck_upgrades := [[], []]
+var upgraded_ids := [{}, {}]
+## DDCard.UPGRADE_MULT while an upgraded card is being played, else 1 (the
+## spells and the snowball read it as they are set up)
+var upgrade_mult := 1.0
 
 ## Seconds left in the match, and whether the closing window is live.
 var match_time_left := SINGLE_TIME
@@ -480,6 +633,9 @@ var phase_call: Node2D = null
 const HAND_MAX := 6
 ## Cards dealt into each hand at the start of a match.
 const OPENING_HAND := 3
+## A troop or building played on or past the river (on a bridge, or on the
+## enemy's half) takes this long to land instead of unit.DEPLOY_DELAY.
+const FORWARD_DEPLOY_DELAY := 1.5
 ## A draw every DRAW_INTERVAL seconds, and every gold spent takes DRAW_PER_GOLD
 ## seconds off the wait for the next one (spend 5, draw 5 s sooner).
 const DRAW_INTERVAL := 10.0
@@ -635,11 +791,15 @@ func _ready() -> void:
 	_pick_bridges(in_run)
 	_build_board_state()
 	if in_run:
-		# the run's commander comes in as wounded as it left the last fight; the
-		# side towers (and the enemy's commander) are fresh every time
+		# the run's commander comes in as wounded as it left the last fight, the
+		# side towers as the run healed them since (Run.report); the enemy is fresh
 		var king := _king_of(0)
 		if king != null:
 			king.hp = minf(float(king.max_hp), float(Run.commander_hp))
+		for i in mini(my_side_towers.size(), (Run.side_hp as Array).size()):
+			var tw: Node = my_side_towers[i]
+			if float(Run.side_hp[i]) >= 0.0:
+				tw.hp = clampf(float(Run.side_hp[i]), 1.0, float(tw.max_hp))
 	_apply_relics_start()
 	_build_control_layer()
 	_build_preview()
@@ -662,7 +822,7 @@ func _ready() -> void:
 		elif elite == "kraken":
 			start_kraken_encounter.call_deferred()
 		else:
-			banner_flash("Fight %d of %d  —  %s" % [Run.floor_index + 1, Run.ACT.size(), String(Run.encounter()["name"])])
+			banner_flash("Floor %d of %d  —  %s" % [Run.floor_index + 1, Run.FLOORS, String(Run.encounter()["name"])])
 	queue_redraw()
 
 
@@ -687,10 +847,13 @@ func _apply_run() -> bool:
 				if a.begins_with("--run="):
 					run_seed = int(a.substr(6))
 		if want:
+			# launched straight into a fight: no picks, the first floor's fight
 			Run.start(run_seed)
+			Run.skip_picks()
 	if not Run.active or Run.encounter().is_empty():
 		return false
 	deck_lists = [Run.deck.duplicate(), (Run.encounter().get("deck", []) as Array).duplicate()]
+	deck_upgrades = [(Run.deck_up as Array).duplicate(), []]
 	# side 1 is always the encounter's bot; side 0 is yours (or a bot with --bots=both)
 	bot_players[1] = true
 	ability = [Run.ability, Run.enemy_ability()]
@@ -698,6 +861,11 @@ func _apply_run() -> bool:
 	puissance[0] = float(Run.puissance)
 	armor[0] = float(Run.armor)
 	relics[0] = (Run.relics as Array).duplicate()
+	# the enemy brings its commander's own relic and one more per floor; an
+	# elite brings none, but +1 Puissance and +1 Armor per floor instead
+	relics[1] = Run.enemy_relics()
+	puissance[1] = Run.elite_scaling()
+	armor[1] = Run.elite_scaling()
 	return true
 
 
@@ -730,7 +898,8 @@ func continue_run() -> void:
 		Run.start()
 	else:
 		return
-	get_tree().reload_current_scene()
+	# the map (and a new run's picks) live in their own scene
+	get_tree().change_scene_to_file(MAP_SCENE)
 
 
 ## Every way a match ends comes through here once (the commander falling, the
@@ -742,12 +911,17 @@ func _match_ended() -> void:
 	var left := 0.0
 	if king != null and is_instance_valid(king) and not king.dead:
 		left = float(king.hp)
-	Run.report(int(winner), left)
+	var sides: Array = []
+	for tw in my_side_towers:
+		var fell: bool = not is_instance_valid(tw) or bool(tw.dead)
+		sides.append([0.0 if fell else float(tw.hp), 250.0 if not is_instance_valid(tw) else float(tw.max_hp), fell])
+	Run.report(int(winner), left, sides)
 	if Run.reward_pending():
 		_show_reward()
 
 
 const REWARD_SCRIPT := preload("res://scripts/reward_screen.gd")
+const MAP_SCENE := "res://scenes/run_map.tscn"
 var reward_screen: Control = null
 
 const PAUSE_SCRIPT := preload("res://scripts/pause_menu.gd")
@@ -878,6 +1052,8 @@ func _dev_hook() -> void:
 func _build_board_state() -> void:
 	towers.clear()
 	units.clear()
+	roster_ver += 1
+	my_side_towers.clear()
 	for t in [
 		[1, 9.0, 3.0, true], [1, 5.0, 6.0, false], [1, 13.0, 6.0, false],
 		[0, 9.0, 27.0, true], [0, 5.0, 24.0, false], [0, 13.0, 24.0, false],
@@ -887,6 +1063,8 @@ func _build_board_state() -> void:
 		tw.position = tile_center(float(t[1]), float(t[2]))
 		towers.append(tw)
 		add_child(tw)
+		if int(t[0]) == 0 and not bool(t[3]):
+			my_side_towers.append(tw)
 
 
 func _build_preview() -> void:
@@ -912,6 +1090,10 @@ func _build_decks(seed_value: int = -1) -> void:
 	charges = [{}, {}]
 	for p in 2:
 		var deck: Array = (deck_lists[p] as Array).duplicate() if not (deck_lists[p] as Array).is_empty() else DDCard.ORDER.duplicate()
+		# which copies are upgraded, shuffled along with the kinds (the same swaps,
+		# so the deal is the same as without upgrades)
+		var ups: Array = (deck_upgrades[p] as Array).duplicate()
+		ups.resize(deck.size())
 		var rng := RandomNumberGenerator.new()
 		if seed_value >= 0:
 			rng.seed = seed_value + p * 7919
@@ -922,12 +1104,25 @@ func _build_decks(seed_value: int = -1) -> void:
 			var tmp = deck[i]
 			deck[i] = deck[j]
 			deck[j] = tmp
+			var tu = ups[i]
+			ups[i] = ups[j]
+			ups[j] = tu
 		hands[p] = deck.slice(0, OPENING_HAND)
 		queues[p] = deck.slice(OPENING_HAND)
 		hand_ids[p] = []
 		queue_ids[p] = []
 		_sync_ids(p)
+		upgraded_ids[p] = {}
+		var ids: Array = (hand_ids[p] as Array) + (queue_ids[p] as Array)
+		for i in ids.size():
+			if ups[i] == true:
+				upgraded_ids[p][int(ids[i])] = true
 		gold[p] = 5.0
+
+
+## Whether the copy with this id is an upgraded one ("<name>+").
+func is_upgraded(team: int, id: int) -> bool:
+	return team >= 0 and team <= 1 and (upgraded_ids[team] as Dictionary).has(id)
 
 
 func _new_card_id() -> int:
@@ -998,7 +1193,8 @@ func _build_hud() -> void:
 			panel.position = Vector2(1382.0, 56.0)
 		add_child(panel)
 		panels.append(panel)
-	panels[1].visible = true
+	# the opponent's column is their relics until Tab shows their hand there
+	panels[1].visible = view_mode == 1
 	_build_volume()
 
 
@@ -1143,7 +1339,7 @@ func draw_card(team: int) -> bool:
 	if queues[team].is_empty():
 		return false
 	_sync_ids(team)
-	if hands[team].size() >= HAND_MAX:
+	if hands[team].size() >= hand_cap(team):
 		var dropped: String = hands[team][0]
 		if team < panels.size() and panels[team] != null and is_instance_valid(panels[team]):
 			panels[team].note_discard(dropped)
@@ -1353,13 +1549,11 @@ func reject_placement(player: int, index: int) -> void:
 func set_view_mode(m: int) -> void:
 	view_mode = m
 	if panels.size() == 2:
-		panels[1].visible = true
-		if m == 0:
-			panels[1].size = Vector2(214.0, 700.0)
-			panels[1].position = Vector2(1382.0, 56.0)
-		else:
-			panels[1].size = Vector2(214.0, 700.0)
-			panels[1].position = Vector2(1382.0, 56.0)
+		# hidden hand: the column is the opponent's relics (drawn by the arena,
+		# _draw_opponent_corner); Tab: their hand face up in it, as before
+		panels[1].visible = m == 1 and not match_over
+		panels[1].size = OPP_COLUMN.size
+		panels[1].position = OPP_COLUMN.position
 	if m == 0 and selected_player == 1:
 		selected_player = -1
 		selected_index = -1
@@ -1697,8 +1891,28 @@ func _tick_control(_delta: float) -> void:
 var control_rebuilds := 0
 
 
+## Which tiles can be held at all (on the board and not water), by
+## ty * GRID_W + tx: worked out once per bridge layout instead of for every
+## tile of every unit's cone on every rebuild.
+var _holds := PackedByteArray()
+var _holds_for: Array = []
+
+
+func _presence_tiles() -> PackedByteArray:
+	if _holds.size() == GRID_W * GRID_H and _holds_for == bridges:
+		return _holds
+	_holds.resize(GRID_W * GRID_H)
+	for ty in GRID_H:
+		for tx in GRID_W:
+			var t := Vector2i(tx, ty)
+			_holds[ty * GRID_W + tx] = 1 if valid_tile(t) and not is_water(t) else 0
+	_holds_for = bridges.duplicate(true)
+	return _holds
+
+
 func _rebuild_control() -> void:
 	control_rebuilds += 1
+	var holds := _presence_tiles()
 	for t in 2:
 		var arr: Array = control[t]
 		for i in arr.size():
@@ -1729,7 +1943,7 @@ func _rebuild_control() -> void:
 					continue
 				if tx == base.x and ty == base.y:
 					continue
-				if not valid_tile(Vector2i(tx, ty)) or is_water(Vector2i(tx, ty)):
+				if holds[ty * GRID_W + tx] == 0:
 					continue
 				control[ut][ty * GRID_W + tx] = true
 	if control_layer != null:
@@ -1740,40 +1954,74 @@ func _rebuild_control() -> void:
 ## (radius) and buildings never give ground.
 func separate_units() -> void:
 	var n := units.size()
+	# every unit's flags and position read once, not once per pair (this is the
+	# hot loop with a crowd on the board). Positions move in the copy, in the
+	# same order as before, and go back to the units at the end, so the result is
+	# the same to the bit.
+	var pos := PackedVector2Array()
+	pos.resize(n)
+	var rad := PackedFloat64Array()
+	rad.resize(n)
+	# bit 1: takes part, 2: stationary, 4: frog in mid-leap, 8: flying
+	var flag := PackedByteArray()
+	flag.resize(n)
+	var max_r := 0.0
 	for i in n:
-		var a = units[i]
-		if not is_instance_valid(a) or a.dead:
+		var u = units[i]
+		if not is_instance_valid(u) or u.dead:
 			continue
-		if a.get("stationary") == true:
+		var fl := 1
+		if u.get("stationary") == true:
+			fl |= 2
+		if u.get("frog_leaping") == true or u.get("swallowed") == true:
+			fl |= 4
+		if bool(u.get("flying")):
+			fl |= 8
+		flag[i] = fl
+		pos[i] = u.position
+		rad[i] = float(u.get_radius_t())
+		max_r = maxf(max_r, rad[i])
+	var moved := PackedByteArray()
+	moved.resize(n)
+	for i in n:
+		var fa := flag[i]
+		if fa & 1 == 0 or fa & 2 != 0 or fa & 4 != 0:
 			continue
-		# a dart frog in mid-leap is in the air: it lands on its prey and bursts
-		# without shoving anything on the way
-		if a.get("frog_leaping") == true:
-			continue
-		var ra: float = float(a.get_radius_t())
+		var ra: float = rad[i]
+		# nothing further off than this on either axis can be touching
+		var reach_px: float = (ra + max_r) * 0.85 * TILE + 0.01
 		for j in range(i + 1, n):
-			var b = units[j]
-			if not is_instance_valid(b) or b.dead or b.get("frog_leaping") == true:
+			var fb := flag[j]
+			if fb & 1 == 0 or fb & 4 != 0:
 				continue
-			if bool(a.get("flying")) != bool(b.get("flying")):
+			if (fa & 8) != (fb & 8):
 				continue
-			var rb: float = float(b.get_radius_t())
+			var pa: Vector2 = pos[i]
+			var pb: Vector2 = pos[j]
+			if absf(pb.x - pa.x) > reach_px or absf(pb.y - pa.y) > reach_px:
+				continue
+			var rb: float = rad[j]
 			var need: float = (ra + rb) * 0.85 * TILE
-			var d: Vector2 = b.position - a.position
+			var d: Vector2 = pb - pa
 			var dist := d.length()
 			if dist >= need or dist < 0.001:
 				continue
 			var overlap := (need - dist) * 0.5
 			var dir := d / dist
-			if b.get("stationary") == true:
-				a.position -= dir * overlap * 2.0
+			if fb & 2 != 0:
+				pos[i] = pa - dir * overlap * 2.0
+				moved[i] = 1
 			else:
 				# heavier body wins the contest
 				var wa := rb / (ra + rb)
 				var wb := ra / (ra + rb)
-				a.position -= dir * overlap * 2.0 * wa
-				b.position += dir * overlap * 2.0 * wb
-
+				pos[i] = pa - dir * overlap * 2.0 * wa
+				pos[j] = pb + dir * overlap * 2.0 * wb
+				moved[i] = 1
+				moved[j] = 1
+	for i in n:
+		if moved[i] == 1:
+			units[i].position = pos[i]
 
 func controlled(team: int, t: Vector2i) -> bool:
 	if not valid_tile(t):
@@ -1899,26 +2147,50 @@ func gap_between(a: Vector2, b: Vector2, ra: float, rb: float) -> float:
 	return a.distance_to(b) / TILE - ra - rb
 
 
+## The enemy lists are asked for by every unit every tick (target picks), so
+## each is built once and handed out until something changes who is on it: a
+## new physics tick, the unit or tower count, or roster_ver, which goes up
+## wherever a unit or tower is added, removed, dies, changes side or turns
+## (un)targetable. Callers only read the list (iterate or duplicate it); never
+## change it in place, since the next caller gets the same array.
+var roster_ver := 0
+var _enemy_cache := {}
+
+
+func _enemy_key(team: int) -> Array:
+	return [Engine.get_physics_frames(), roster_ver, units.size(), towers.size(), team]
+
+
 func enemy_entities(team: int) -> Array:
+	var key := _enemy_key(team)
+	var hit: Array = _enemy_cache.get(team, [])
+	if not hit.is_empty() and hit[0] == key:
+		return hit[1]
 	var out: Array = []
 	for u in units:
 		if is_instance_valid(u) and not u.dead and int(u.team) != team:
-			if u.get("untargetable") == true:
+			if u.get("untargetable") == true or u.get("dropping") == true:
 				continue
 			out.append(u)
 	for t in towers:
 		if is_instance_valid(t) and not t.dead and int(t.team) != team:
 			out.append(t)
+	_enemy_cache[team] = [key, out]
 	return out
 
 
 func enemy_units(team: int) -> Array:
+	var key := _enemy_key(team)
+	var hit: Array = _enemy_cache.get(team + 10, [])
+	if not hit.is_empty() and hit[0] == key:
+		return hit[1]
 	var out: Array = []
 	for u in units:
 		if is_instance_valid(u) and not u.dead and int(u.team) != team:
-			if u.get("untargetable") == true:
+			if u.get("untargetable") == true or u.get("dropping") == true:
 				continue
 			out.append(u)
+	_enemy_cache[team + 10] = [key, out]
 	return out
 
 
@@ -2032,10 +2304,37 @@ func spell_blast(center: Vector2, radius_t: float, dmg: float, team: int, tower_
 func register_unit(u: Node) -> void:
 	if not units.has(u):
 		units.append(u)
+		roster_ver += 1
 
 
 func unregister(u: Node) -> void:
 	units.erase(u)
+	roster_ver += 1
+
+
+## A unit died: every Lich still standing, either side, takes its soul (its HP
+## counts toward the skeletons he lets go when he falls). unit._die calls this
+## for troops, not buildings; a Lich does not take his own.
+## The pre-drawn poses for swarm summons (sprite_cache.gd), made on first use.
+const SPRITE_CACHE_SCRIPT := preload("res://scripts/sprite_cache.gd")
+var _sprite_cache: Node = null
+
+
+func sprite_cache() -> Node:
+	if _sprite_cache == null or not is_instance_valid(_sprite_cache):
+		_sprite_cache = SPRITE_CACHE_SCRIPT.new()
+		_sprite_cache.name = "SpriteCache"
+		add_child(_sprite_cache)
+	return _sprite_cache
+
+
+func soul_released(dead_unit: Node) -> void:
+	for u in units:
+		if u == dead_unit or not is_instance_valid(u) or u.dead:
+			continue
+		var sc = u.get("souls_cfg")
+		if sc is Dictionary and not (sc as Dictionary).is_empty():
+			u.take_soul(dead_unit)
 
 
 # -------------------------------------------------------------- reservations
@@ -2323,8 +2622,6 @@ func ability_status(player: int) -> String:
 		return "%dg" % ability_cost(player)
 	if ability_aim == player:
 		return "PICK"
-	if String(ability[player]) == "tentacle" and _highest_hp_enemy_unit(player) == null:
-		return "no target"
 	if String(ability[player]) == "shiesty" and _highest_hp_enemy_tower(player) == null:
 		return "no tower"
 	if ability_aimed(player) and ability_targets(player).is_empty():
@@ -2339,36 +2636,52 @@ func ability_valid(player: int) -> bool:
 		return false
 	if float(gold[player]) < float(ability_cost(player)):
 		return false
-	if String(ability[player]) == "tentacle":
-		return _highest_hp_enemy_unit(player) != null
 	if ability_aimed(player):
 		return not ability_targets(player).is_empty()
 	return _highest_hp_enemy_tower(player) != null
 
 
-## Can `player`'s aimed ability be fired at `u`? Flammenmeister: any troop or
-## building on the board, either side. Man-Mantis: an enemy one not already
-## carrying a drone. Only real units (DDUnit): not towers, Shiesty, tentacles.
+## Can `player`'s aimed ability be fired at `u`? Flammenmeister: any troop,
+## building or tower, either side (warmth on his own, fire on theirs).
+## Man-Mantis: an enemy troop not already carrying a drone. Celestial Jelly's
+## tentacle: an enemy troop. Neither of those two takes a building or tower.
+## Otherwise only real units (DDUnit): not Shiesty, tentacles or a boss.
 func ability_can_target(player: int, u: Node) -> bool:
-	if u == null or not is_instance_valid(u) or not (u is DDUnit) or u.dead or u.held:
+	if u == null or not is_instance_valid(u) or u.dead:
 		return false
-	if u.get("untargetable") == true:
+	if u is DDTower:
+		return String(ability[player]) == "flame"
+	if not (u is DDUnit) or u.held or u.get("untargetable") == true or u.get("dropping") == true:
 		return false
 	match String(ability[player]):
 		"flame":
 			return true
 		"drone":
-			return int(u.team) != player and int(u.drone_team) < 0
+			return int(u.team) != player and int(u.drone_team) < 0 and not u.is_building()
+		"tentacle":
+			return int(u.team) != player and not u.is_building()
 	return false
 
 
-## Every unit the aimed ability could be fired at right now.
+## Every unit (and, for Flammenmeister, tower) the aimed ability could be fired
+## at right now.
 func ability_targets(player: int) -> Array:
 	var out: Array = []
 	for u in units:
 		if ability_can_target(player, u):
 			out.append(u)
+	if String(ability[player]) == "flame":
+		for t in towers:
+			if ability_can_target(player, t):
+				out.append(t)
 	return out
+
+
+## What a banner calls an ability's target.
+func _ability_target_name(u: Node) -> String:
+	if u is DDTower:
+		return "the commander's tower" if bool(u.crown) else "a side tower"
+	return DDCard.pretty(String(u.kind))
 
 
 ## The aimed ability's target under a board point: the nearest valid body whose
@@ -2457,33 +2770,16 @@ func use_ability(player: int) -> bool:
 			return false
 		clear_selection()
 		ability_aim = player
-		banner_flash("%s: pick a unit" % commander_name(String(ability[player])) if String(ability[player]) == "drone"
-			else "%s: pick a friendly unit to heal, or an enemy to burn" % commander_name("flame"))
+		var kind_a := String(ability[player])
+		if kind_a == "flame":
+			banner_flash("%s: pick a friendly unit or tower to heal, or an enemy to burn" % commander_name("flame"))
+		elif kind_a == "tentacle":
+			banner_flash("%s: pick an enemy troop to grab" % commander_name("tentacle"))
+		else:
+			banner_flash("%s: pick an enemy troop" % commander_name(kind_a))
 		return true
 	if not ability_valid(player):
 		return false
-	if String(ability[player]) == "tentacle":
-		var victim: Node = _highest_hp_enemy_unit(player)
-		if victim == null:
-			return false
-		gold[player] = float(gold[player]) - float(ABILITY_COST)
-		spend_gold_draw(player, float(ABILITY_COST))
-		ability_cd[player] = ability_cooldown_time()
-		var t := DDTentacle.new()
-		t.hp = TENTACLE_HP
-		t.max_hp = TENTACLE_HP
-		t.life = TENTACLE_TIME
-		t.dmg = TENTACLE_DMG
-		t.interval = TENTACLE_INTERVAL
-		t.setup(self, player, victim)
-		t.position = victim.position
-		units.append(t)
-		add_child(t)
-		# no reveal hit any more: the tentacle squeezes on its own clock
-		if victim.get("stunned") != null:
-			victim.stunned = TENTACLE_TIME
-		banner_flash("Tentacle grabs %s!" % DDCard.pretty(String(victim.kind)))
-		return true
 	var tower: Node = _highest_hp_enemy_tower(player)
 	if tower == null:
 		return false
@@ -2495,6 +2791,7 @@ func use_ability(player: int) -> bool:
 	g.dmg = GOBLIN_DMG
 	g.setup(self, player, tower, king)
 	units.append(g)
+	roster_ver += 1
 	add_child(g)
 	# cosmetic: the goblin commander scoops him up and throws him
 	if is_instance_valid(king) and king.has_method("play_toss"):
@@ -2515,10 +2812,27 @@ func use_ability_on(player: int, u: Node) -> bool:
 	spend_gold_draw(player, cost)
 	ability_cd[player] = ability_cooldown_time()
 	var king := _king_of(player)
+	if String(ability[player]) == "tentacle":
+		var t := DDTentacle.new()
+		t.hp = TENTACLE_HP
+		t.max_hp = TENTACLE_HP
+		t.life = TENTACLE_TIME
+		t.dmg = TENTACLE_DMG
+		t.interval = TENTACLE_INTERVAL
+		t.setup(self, player, u)
+		t.position = u.position
+		units.append(t)
+		roster_ver += 1
+		add_child(t)
+		# no reveal hit any more: the tentacle squeezes on its own clock
+		if u.get("stunned") != null:
+			u.stunned = TENTACLE_TIME
+		banner_flash("Tentacle grabs %s!" % DDCard.pretty(String(u.kind)))
+		return true
 	if String(ability[player]) == "flame":
 		if int(u.team) == player:
 			u.start_regen(FLAME_REGEN, FLAME_REGEN_TIME)
-			banner_flash("Flammenmeister warms %s" % DDCard.pretty(String(u.kind)))
+			banner_flash("Flammenmeister warms %s" % _ability_target_name(u))
 		else:
 			# a weaker Firebolt, out of his own tower, homing on the unit
 			var origin: Vector2 = u.position
@@ -2528,7 +2842,7 @@ func use_ability_on(player: int, u: Node) -> bool:
 			spawn_projectile(origin, u.position, player, 0.0, 0.0, "firebolt", 0, "bolt", false, null, 0.0, null,
 				{"burn": FLAME_BOLT_BURN, "burn_ticks": int(fb.get("burn_ticks", 4)),
 				"tower_mult": float(fb.get("tower_mult", 1.0)), "spell": true, "seek": u})
-			banner_flash("Flammenmeister hurls fire at %s" % DDCard.pretty(String(u.kind)))
+			banner_flash("Flammenmeister hurls fire at %s" % _ability_target_name(u))
 		ability_payoff(player)
 	else:
 		u.infect_drone(player)
@@ -2536,23 +2850,6 @@ func use_ability_on(player: int, u: Node) -> bool:
 	if is_instance_valid(king) and king.has_method("play_cast"):
 		king.play_cast(u.position)
 	return true
-
-
-func _highest_hp_enemy_unit(player: int) -> Node:
-	var best: Node = null
-	var best_hp := -1.0
-	for u in units:
-		if not is_instance_valid(u) or u.dead:
-			continue
-		if int(u.team) == player:
-			continue
-		if u.get("hp") == null:
-			continue
-		var uhp := float(u.get("hp"))
-		if uhp > best_hp:
-			best_hp = uhp
-			best = u
-	return best
 
 
 func _highest_hp_enemy_tower(player: int) -> Node:
@@ -2754,10 +3051,23 @@ func deploy(team: int, index: int, world: Vector2) -> void:
 		spend_gold_draw(team, float(DDCard.cost(kind)))
 	if sfx != null:
 		sfx.place_card()
-	spawn_troop(kind, team, world)
-	_relics_card_played(team)
 	_sync_ids(team)
 	var id: int = int(hand_ids[team][index])
+	# an upgraded copy: everything it puts down comes in stronger
+	var up := is_upgraded(team, id)
+	upgrade_mult = DDCard.UPGRADE_MULT if up and not DDCard.has_own_upgrade(kind) else 1.0
+	var before := units.size()
+	spawn_troop(kind, team, world)
+	if _forward_play(team, world):
+		for k in range(before, units.size()):
+			if is_instance_valid(units[k]) and units[k].has_method("set_deploy_time") and float(units[k].deploy_timer) > 0.0:
+				units[k].set_deploy_time(FORWARD_DEPLOY_DELAY)
+	if up:
+		for k in range(before, units.size()):
+			if is_instance_valid(units[k]) and units[k].has_method("apply_upgrade"):
+				units[k].apply_upgrade(DDCard.UPGRADE_MULT)
+	upgrade_mult = 1.0
+	_relics_card_played(team)
 	# a card with uses left (Firebolt) stays in the hand AND stays lifted, so the
 	# next click casts it again; right click puts it back with the charge intact
 	var total_uses := int(DDCard.get_card(kind).get("uses", 1))
@@ -2778,6 +3088,8 @@ func deploy(team: int, index: int, world: Vector2) -> void:
 		# the new card takes the played one's slot straight away and flies in from
 		# where it was played. It is a new card with its own id.
 		var new_id := _new_card_id()
+		if up:
+			upgraded_ids[team][new_id] = true
 		hand.insert(index, arrives)
 		hand_ids[team].insert(index, new_id)
 		_lock_card(new_id, float(DDCard.get_card(arrives).get("arrive_lock", 0.0)))
@@ -2802,6 +3114,13 @@ func deploy(team: int, index: int, world: Vector2) -> void:
 	# only clear the selection that belongs to the player who played
 	if selected_player == team:
 		clear_selection()
+
+
+## Is a play at `world` on or past the river for `team` (a bridge deck, or the
+## enemy's half)? Such a play lands slower (FORWARD_DEPLOY_DELAY).
+func _forward_play(team: int, world: Vector2) -> bool:
+	var row: int = tile_of(world).y
+	return row <= RIVER_BOTTOM if team == 0 else row >= RIVER_TOP
 
 
 func spawn_troop(kind: String, team: int, world: Vector2, single: bool = false) -> Node:
@@ -2876,6 +3195,7 @@ func spawn_troop(kind: String, team: int, world: Vector2, single: bool = false) 
 		u.position = snapped
 		u.occupied_tiles = occupied
 		units.append(u)
+		roster_ver += 1
 		add_child(u)
 		return u
 	# swarm: spawn every bird of the formation, lead bird at the front
@@ -2903,6 +3223,7 @@ func spawn_troop(kind: String, team: int, world: Vector2, single: bool = false) 
 			b.radius_t = float(data["radius"]) * 1.3
 		b.position = snapped + Vector2(float(off[0]) * xdir, float(off[1]) * ydir) * TILE
 		units.append(b)
+		roster_ver += 1
 		add_child(b)
 		if first == null:
 			first = b
@@ -2984,6 +3305,7 @@ func start_spider_encounter() -> void:
 		if is_instance_valid(u) and int(u.team) == enemy:
 			u.dead = true
 			units.erase(u)
+			roster_ver += 1
 			u.queue_free()
 	bot_players[enemy] = false
 	if bots[enemy] != null and is_instance_valid(bots[enemy]):
@@ -3030,6 +3352,7 @@ func start_kraken_encounter() -> void:
 		if is_instance_valid(u) and int(u.team) == enemy:
 			u.dead = true
 			units.erase(u)
+			roster_ver += 1
 			u.queue_free()
 	bot_players[enemy] = false
 	if bots[enemy] != null and is_instance_valid(bots[enemy]):
@@ -3153,7 +3476,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var am := get_global_mouse_position()
 		var king: Node = _king_of(0)
-		if ability_button_rect(0).has_point(am) or (is_instance_valid(king) and king.position.distance_to(am) < float(TILE) * 1.15):
+		var on_king: bool = is_instance_valid(king) and king.position.distance_to(am) < float(TILE) * 1.15
+		if on_king and ability_aim == 0 and ability_target_at(0, am) == king:
+			on_king = false
+		if ability_button_rect(0).has_point(am) or on_king:
 			use_ability(0)
 			return
 		if match_over:

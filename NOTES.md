@@ -100,6 +100,38 @@ extraction candidate.**
    charge (`lanced`); `_attack` lands `charge.hit` while `charging`;
    `_end_charge` on stopping, stun or shove; `charge_anim` is the picture only;
    `--scenario=valkyrie`, `--scenario=valkart`),
+   `recoil` (Pistol Shrimp: a `shoots` card whose `_attack` goes to `_snap`, which
+   fires a splash projectile that seeks the target (payload `seek`, no
+   `target_node`, so it bursts in `_impact`; a splash with `stun` stuns the whole
+   splash), then `apply_impulse` shoves the shrimp back along target → shrimp,
+   cut short by `_recoil_room` at water, buildings and the board's edge;
+   `snap_t` is the picture only),
+   `gulp` (Ammit: in `_attack`'s melee path, `_can_gulp` (a non-building,
+   non-flying, non-invincible `DDUnit` under `below` HP) sends the hit to
+   `_gulp`, which makes the victim `held` + `invincible` + `untargetable` +
+   `swallowed` (left out of `arena.separate_units`) and starts `gulp_s`.
+   `_tick_gulp` runs before stuns and shoves (she is busy for `time` s), flies
+   the victim from where it was bitten to `DDArt.ammit_mouth` in the landing
+   pose, `height` tiles up, setting its node `rotation` / `scale`; at
+   `GULP_LAND` `_swallow` zeroes its HP and calls its `_die()` at her spot, so
+   shields, curls, guards and Armor do nothing. `_gulp_pose` maps the
+   fraction to her picture (gape, frill, sit, tilt, with `_gulp_toss` the head
+   whip as she lets go; `DDArt._ammit_local` is
+   the one pose transform for both drawing and the mouth). Her `_die` calls
+   `_drop_gulp`, which puts the victim back where it was bitten, unhurt),
+   `spray` (Bombardier Beetle: `_tick_spray` owns its tick after targeting,
+   phases walk / aim / spray / rest on `spray_phase`, `spray_pose` the
+   abdomen; `_spray_pulse` hits the cone every `interval` s, the cone's
+   length measured edge to edge like reach; the push back goes through
+   `_recoil_room`; a stun drops it to phase 0; `_draw_spray` from
+   `DDArt.bombardier_nozzle`),
+   `recoil.seek` false + payload `arc` (Culverin Goblin: the shrimp's
+   `_snap` path without the seek, so the ball lands where it was aimed;
+   `projectile.arc_tiles` lifts the drawn ball over a shadow, picture only),
+   `punch` (Mantis Shrimp: `_attack_punch`, the first call in reach sets
+   `punch_charging` and `atk_cd = charge`, the next lands; leaving reach
+   clears the charge (the APPROACH branch), so does a stun; the stun is set
+   after `apply_impulse`, which clears stuns),
    `trail` (ants: the old grave / lane-reversal rule is gone. Ants are
    `buildings_only`; `_die` marks the killer (`last_attacker`, never a
    tower) in `arena.ant_marks` until frame + `mark_time` s, and
@@ -120,7 +152,15 @@ extraction candidate.**
    Meerkats, ants; `--scenario=nopres`), `targets_weakest`, `troops_only`, `flying_unit`, `hits_air`,
    `stationary`, `lifetime`, `shoots` + `payload`, `greatsword` (Laniakea: owns its
    own targeting in `_tick_greatsword`, cleave + leap/slam), `needle` (Femme Fatale:
-   `_tick_needle`, wind-up dash + three hit combo).
+   `_tick_needle`, wind-up dash + three hit combo), `gravity` + `kick` (Wìkobòzowin:
+   `_tick_gravity` winds up for `windup` s at the nearest enemy troop min - max
+   tiles off, then `_gravity_pulse` drags it and everything `_pullable` in the
+   cone toward the moose with `apply_impulse`, never past its body, never a giant
+   or building; a stun or shove in the wind-up cancels it. `_kick_check` (from
+   `take_damage`) marks a melee attacker more than 110° behind the moose's own
+   target, and `_tick_kick` kicks it out of turn: damage, shove, then stun, in
+   that order because `apply_impulse` clears stuns. Picture: `DDArt.moose`
+   poses, `_draw_gravity` in board space).
 5. **Projectile** visuals live in `projectile._draw()` keyed by `kind`; effects that
    hit on impact read the payload dictionary.
 6. **Bot roles are automatic** — `DDBotMatrix.roles_of()` derives them from card data.
@@ -135,8 +175,10 @@ card cycles back as the same id, and a `becomes` / `gives` card (Pen, either
 whelp) is a new id. `--scenario=cardcycle` checks the Penny / Pen / whelp hand
 and deck, the draft pool and Esc pause. Anything that rewrites a hand or deck wholesale gets fresh ids from
 `_sync_ids()`; code that moves single cards must move the id with the kind.
-`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 40).
-Opening hand `OPENING_HAND` 3, `HAND_MAX` 6. Draws every `DRAW_INTERVAL` 12 s, and every gold spent
+`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 48).
+Opening hand `OPENING_HAND` 3, `HAND_MAX` 6 (per team `arena.hand_cap(team)`:
+plus every relic's `hand_bonus`, the Bottomless Satchel's 1; the hand panel pools
+`HAND_MAX + 6` card nodes). Draws every `DRAW_INTERVAL` 12 s, and every gold spent
 takes `DRAW_PER_GOLD` 1 s off the wait (`spend_gold_draw()`; overflow carries) —
 except a `draws` card, whose gold pulls nothing: its one drawn card is all it gives.
 Debug keys 1-3 (Tab view) give 2 gold and a card. Scenario:
@@ -227,10 +269,43 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
   corruption. Never rewrite a whole file from memory.
 * The **game window can be resized** (1600×1000 ↔ 2112×1320). All screen maths in
   code is in the 1600×1000 canvas; screenshots are the window size.
+* **Never `queue_redraw()` from `_physics_process` on anything numerous.** A
+  redraw queued in a physics tick runs that tick, so when a slow frame makes Godot
+  run several ticks to catch up, every unit drew several times in one frame and
+  the next frame was slower still: about 60 units fell to 7.5 fps. Units and
+  projectiles now set `_redraw_due` in the tick and redraw once in `_process`;
+  past 50 units on the board each unit redraws its pose every second frame,
+  past 100 every third (`unit.CROWD_STEP`, staggered by instance id).
+* **Vector art is the expensive part of a crowd.** Inside Godot a circle costs
+  ~8 us, an oval or outlined polygon 10 - 20 us, a 48 segment antialiased arc
+  20 us, a plain line 0.4 us, so a unit's art is 150 - 260 us a frame. The swarm
+  summons (Raptor and Rat Skeletons, `sprite_cache.gd`) draw each pose of their
+  walk loop once per side colour and facing into a texture at 2x and then draw
+  that. Their art must loop: every motion's speed a multiple of the kind's entry
+  in `sprite_cache.KINDS`. Measured windowed on the dev machine (2026-11-24):
+  200 fighting Raptor Skeletons about 230 fps (was 7.5), 100 Militia (vector
+  art) about 50 fps (was 7.5). A kind added to `KINDS` must not draw anything
+  that depends on its own state beyond facing and the walk clock.
+* **`arena.enemy_entities()` / `enemy_units()` hand out a cached array.** Every
+  unit asks every tick, so the list is built once per tick and rebuilt early
+  when `arena.roster_ver` goes up. Anything that adds or removes a unit or
+  tower, kills one, flips its `team` or its `untargetable` must do
+  `roster_ver += 1`, and a caller must never change the returned array in place.
+  `separate_units` and the control rebuild read their per-unit data once per
+  tick too; both give the same bits as before (bot-sim lines unchanged).
 
 ---
 
 ## 6. Design intent — do not "fix" these
+
+* **A commander under half HP sleeps** (`DDTower.asleep()`, `SLEEP_AT` 0.5): no
+  shots, eyes shut (`DDArt.closed_eye`, pose "asleep" in every commander), z's
+  over it. Its ability still works. Only real `DDTower` crowns: the spider and
+  the kraken are not commanders.
+* **Upgrades:** a card's `"upgrade"` block in `card_db.gd` replaces those fields
+  instead of the +25 % (`DDCard.upgraded`, `unit.apply_upgrade`; the card face
+  shows `DDCard.upgraded`). Elf Archer+ is reach 6.5 / aggro 7.5 only, on
+  purpose. Spells only know the multiplier.
 
 * **Hedgehog has no jab.** Walking to melee reach *is* the cue to ball up; the curl
   burst + shove is its only attack besides thorns. The shove is deliberately clamped
@@ -268,6 +343,32 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
   stun / shove early-outs, so they run through both. The staff stays out within
   `keep_out` tiles past reach because his own poke pushes the target away.
   Scenarios: `--scenario=wu --log --bots=off`, close-up `--scenario=wuart`.
+* **The Lich's souls are every unit's, either side.** `unit._die` calls
+  `arena.soul_released` for any non-building, and every standing Lich banks its
+  full `max_hp` (not the damage that killed it), his own skeletons included.
+  On his death `scripts/soul_rite.gd` (no class_name, preloaded by `unit.gd`)
+  lays them out: `souls.ring` on the circle, then the pentagram's points and
+  lines, capped at `souls.most` (52, the full figure). Souls past the cap are
+  lost. The scythe's half damage is measured from his edge to the victim's
+  edge, so a big body (a tower) standing in his 3 tile reach usually takes the
+  full hit. His skeletons are `raptorbones` (Raptor Skeleton, 20 HP); the
+  Nekomancer keeps `ratbones`.
+* **Card types (`tribe`) are only words on the label so far.** Human, Elf,
+  Reptile (birds too), Divine, Ember (a body of fire or lava; none yet),
+  Goblin, Bug, Beast, Dragon, Undead, Aquatic (Pistol and Mantis Shrimp): `DDCard.TRIBES`. Nothing reads them in
+  combat or the bot. `type` stays troop / building / spell.
+  Planned, not built: the jellyfish (Celestial Jelly) side of the arena flooded, with
+  a bridge from the river to its tower that land units are stuck on, and the
+  mirror on the other side (a waterfall from the tower down to the river that
+  water units can travel). Until then Aquatic units walk on land like
+  everything else.
+* **A unit falling in is out of the fight.** `unit.dropping` (true from
+  `setup()` until `FALL_TIME` into its landing, or at once for a summon set
+  down with `deploy_timer = 0` or a skeleton that `rises`) keeps it out of
+  `arena.enemy_units` / `enemy_entities` like `untargetable`, so splash misses
+  it too; clearing it bumps `roster_ver`. A play on or past the river
+  (`arena._forward_play`) gets `unit.set_deploy_time(FORWARD_DEPLOY_DELAY)`
+  in `deploy()`; the drop picture runs on `deploy_total`.
 * **The Nekomancer's ritual outlives her.** Each pentagram is its own node on
   the arena (`scripts/pentagram.gd`, no class_name, preloaded by `unit.gd`), so
   killing her while it glows does not cancel the rats. The diagonals are the
@@ -359,7 +460,7 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
   summon row from `summon`, and Ram + Tomahawk from `ram`. A card with more than
   one hit needs a hand-written entry in `ATTACKS`, and those numbers do not follow
   balance changes. Units drawn inside another card's art (the coin, the badge) go through
-  `DDArt.bare`, which drops shape outlines. The summon coin comes from `summon.unit` / `ritual.unit`; the
+  `DDArt.bare`, which drops shape outlines. The summon coin comes from `summon.unit` / `ritual.unit` / `souls.unit`; the
   card-shaped badge in the same spot from `gives` / `becomes` (the coin wins if a
   card ever has both). The
   trim and the middle line are the static vars `trim` / `line`, set from the
@@ -557,6 +658,55 @@ Start it with **Tab, then K** (`arena.start_kraken_encounter()`), or
 ---
 
 ## 11. Run layer: the first slice (built)
+
+**The map (2026-11-24) replaced the fixed four-fight `ACT`.** What changed, on
+top of the notes below (where they mention fights in order, `ACT`,
+`reload_current_scene` between fights, or side towers coming back full, this
+paragraph wins):
+
+* `Run.start()` makes the map from the run seed (`_gen_map`): PATHS 6 walks up a
+  MAP_W 7 x ROWS 9 grid (no crossing edges), then `_type_rooms` with Slay the
+  Spire's weights (`ROOM_WEIGHTS`) and rules (row 0 fights, `TREASURE_ROW` 4,
+  `REST_ROW` 8, no elite/rest below `EARLY_ROWS`, no rest on row 7, `NO_REPEAT`
+  along a path, siblings differ where possible). Floor 10 is the boss: entering
+  it sets `won_run` ("You did it!!").
+* Monster rooms draw from `TIERS` by floor (`TIER_TOP` 3 / 6 / 9), elites from
+  `ELITES`, both hashed on run seed + room. History entries carry `type`, which
+  `battles_before()` counts for the match clock.
+* `picking` / `picked_commander`: the map scene asks for the commander
+  (`choose_commander`, which swaps the starter relic) and a relic from
+  `RELIC_DB.award_pool()` (`choose_relic`). `--ability=` pre-picks the commander.
+* Between fights: `report(winner, commander, sides)` heals the side towers
+  (`SIDE_REGEN` 0.7 of missing, `SIDE_REBUILT` 0.45 of max if fallen) into
+  `side_hp`; the arena applies them after `_build_board_state` (`my_side_towers`).
+* Campfire: `rest_heal()` (`REST_HEAL` 0.6 of max) or `rest_upgrade(i)`.
+  Upgrades: `Run.deck_up` parallel to `deck` (keep both in step: `take_reward`,
+  `take_two`); `arena.deck_upgrades` → `upgraded_ids` (shuffled with the same
+  swaps, so the deal is unchanged); `deploy` sets `upgrade_mult` while casting
+  (spell.gd, snowball.gd read it) and calls `unit.apply_upgrade` on every body it
+  added. `DDCardFace.plus` (set around a draw) adds the "+", the side colour and
+  the scaled HP / damage figures.
+* The enemy's relics are `Run.enemy_relics()`: `RELIC_DB.starter_for(its
+  ability)`, then `floor_number()` relics from the award pool shuffled on
+  "erelic:seed:y:x". An elite gets none; `Run.elite_scaling()` (its floor
+  number) goes into `arena.puissance[1]` / `armor[1]` instead.
+* **Spoils of War** (`Run.reward_paths()`: a won regular fight with a relic or a
+  card to offer): the reward screen opens on phase "path". Left, the enemy's
+  relics less starters and ones you hold (`enemy_relic_choices`), a click is
+  `take_enemy_relic` and the whole reward. Right, the raid: phase "steal" shows
+  `enemy_deck_choices()` (each kind once), a click is `steal_card` (into `deck`,
+  noted in `Run.stolen` and history "stolen"), then phase "pick", the card
+  reward as before. `stolen` is reset in `report()`. The periodic relic award
+  (every elite, every 2nd regular win) is unchanged and still shows on top.
+* Opponent HUD (`arena._draw_opponent_corner`, after `_draw_relics`): view 0
+  hides HandPanel 1 and draws their card backs in `OPP_TOP` (minus cards still
+  in its `deal_hidden`) with "n / hand_cap" and their relics in `OPP_COLUMN`,
+  mirrored; view 1 shows HandPanel 1 there and the relics small in `OPP_TOP`.
+  Hover hits are `enemy_relic_hits`; `_draw_relic_tip` takes a `max_x` so the
+  top-strip tip stays out from under the column.
+* `--scenario=run` now ends at the map after fight 1; the map is checked with a
+  throwaway `-s` script (300 seeds: zero rule breaks).
+
 
 `scripts/run_state.gd` is the autoload **`Run`** (project.godot), no
 class_name. It holds `deck`, `commander_hp`, `floor_index` into `ACT`, the run's
@@ -776,11 +926,14 @@ route planning at the start; that is the thing to avoid, without falling back to
   (`--ability=` fixes yours); a run picks yours from the pool at start and the enemy's per fight
   (`Run.enemy_ability`, seeded by run and fight). The bot sim still forces Tentacle vs Shiesty, so the
   A/B harness is unchanged. `tower.is_goblin()` is now `== "shiesty"` (it was `!= "tentacle"`).
-* **Aimed abilities** (`AIMED_ABILITIES`: `flame`, `drone`): `use_ability` only arms
+* **Aimed abilities** (`AIMED_ABILITIES`: `tentacle`, `flame`, `drone`): `use_ability` only arms
   `arena.ability_aim`; the next board click on a valid unit (`ability_target_at`) calls
   `use_ability_on`, which pays and starts the cooldown. Gold and cooldown are not spent on arming.
   Right-click, Esc, picking a card or clicking the button again disarms. The bot skips arming and calls
-  `use_ability_on` with `bot._aimed_pick()`. Targets are `DDUnit`s only (no towers, Shiesty, tentacles).
+  `use_ability_on` with `bot._aimed_pick()`. Targets (`ability_can_target`): tentacle and drone take an
+  enemy troop only (no building); Flammenmeister any troop, building or `DDTower` (towers get
+  `tower.start_regen`). Never Shiesty, tentacles or a boss. Clicking your own commander while
+  Flammenmeister is armed warms him instead of disarming.
 * **Flammenmeister** (`FLAME_*`): cost 1; friend → `unit.start_regen` (6/s for 4 s, replaces any
   running one); foe → a `firebolt` projectile from his crown tower with 30 burn and `seek`.
 * **Man-Mantis** (`DRONE_DPS`, `PARASITE_TIERS`): `unit.infect_drone`; one bite a second from inside

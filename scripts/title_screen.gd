@@ -15,6 +15,7 @@ extends Control
 ## scenarios start exactly as before.
 
 const ARENA_SCENE := "res://scenes/arena.tscn"
+const MAP_SCENE := "res://scenes/run_map.tscn"
 const SKIP_FLAGS := ["--match", "--run", "--botsim=", "--scenario=", "--shots=", "--demo"]
 
 ## Graph paper: a minor line every CELL px, a major one every MAJOR cells.
@@ -30,7 +31,7 @@ const AXIS_GAP := 9.0
 const LIFT_PX := 30.0
 const GROW := 0.06
 const LIFT_RATE := 12.0
-const CIRCLE_R := 180.0
+const CIRCLE_R := 175.0
 
 const PAPER := Color(0.965, 0.958, 0.94)
 const INK := Color(0.16, 0.13, 0.2)
@@ -187,7 +188,9 @@ func _choose(i: int) -> void:
 			if Run.active:
 				Run.stop()
 			Run.menu_choice = "run"
-			get_tree().change_scene_to_file(ARENA_SCENE)
+			# a fresh run: its picks and map have their own scene
+			Run.start()
+			get_tree().change_scene_to_file(MAP_SCENE)
 		2:
 			_open_collection()
 		3:
@@ -691,7 +694,7 @@ func _draw_title_circle() -> void:
 	var font := ThemeDB.fallback_font
 	var word := axis_x.darkened(0.15)
 	draw_string(font, Vector2(c.x - CIRCLE_R, c.y - 7.0), "DRAFT", HORIZONTAL_ALIGNMENT_CENTER, CIRCLE_R * 2.0, 62, word)
-	_draw_quadrint(font, Vector2(c.x, c.y + 55.0), word)
+	_draw_quadrint(font, Vector2(c.x, c.y + 50.0), word)
 	draw_line(c + Vector2(-98.0, 4.0), c + Vector2(98.0, 4.0), axis_y, 3.5, true)
 
 
@@ -706,18 +709,25 @@ const DESC := 0.175
 
 
 func _draw_quadrint(font: Font, at: Vector2, col: Color) -> void:
-	const SIZE := 48
+	const SIZE := 50  # the same as DRAFT
 	var k: float = SIZE / 40.0  # the pixel nudges below were measured at 40
 	var spread := 0.46
 	var stroke := 0.11
-	var mark := 0.85
+	var mark := 1
 	var cap: float = CAP * SIZE
-	# apex top edge to crossbar bottom edge is the cap height: 0.8 h between the
-	# two line centres, plus half a stroke at each end
+	# turned apex-down: the apex's level cut sits on the baseline and the bar's
+	# top edge at the cap height (0.8 h between the two, plus half a stroke at
+	# each end); the legs run on above the bar as far as the Q's tail runs below
 	var h: float = cap / (0.8 + stroke)
+	var cy: float = at.y - (0.5 + stroke * 0.5) * h
+	var foot: float = (cy - at.y + cap + DESC * SIZE) / h - stroke * 0.5
+	# then the whole glyph taller, its feet kept where they were (on the line
+	# under DRAFT), until its point is level with the bottom of the Q's tail:
+	# from cap + tail tall to cap + two tails, about 19% at this font
+	var feet_top: float = at.y - cap - DESC * SIZE
+	h *= (cap + 2.0 * DESC * SIZE) / (cap + DESC * SIZE)
+	cy = feet_top + (foot + stroke * 0.5) * h
 	var t: float = stroke * h
-	var cy: float = at.y - cap + t * 0.5 + 0.5 * h
-	var foot: float = (at.y + DESC * SIZE - t * 0.5 - cy) / h
 	# laid out by its width on the baseline; the feet splay under the neighbours
 	var half: float = 0.8 * spread * h + t * 0.5
 	var gap := 2.0 * k
@@ -731,7 +741,7 @@ func _draw_quadrint(font: Font, at: Vector2, col: Color) -> void:
 	var x: float = at.x - total * 0.5
 	draw_string(font, Vector2(x, at.y), "QUADR", HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, col)
 	x += w0 - tuck_r + gap + half
-	DDArt.warning_glyph(self, Vector2(x, cy), h, axis_y, col, 0.0, spread, stroke, mark, foot)
+	DDArt.warning_glyph(self, Vector2(x, cy), h, axis_y, col, PI, spread, stroke, mark, foot, "flat", true)
 	x += half + gap - tuck_n
 	draw_string(font, Vector2(x, at.y), "NT", HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, col)
 

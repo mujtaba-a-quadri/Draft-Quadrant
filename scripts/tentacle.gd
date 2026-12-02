@@ -104,6 +104,7 @@ func _release() -> void:
 	if dead:
 		return
 	dead = true
+	arena.roster_ver += 1
 	if is_instance_valid(ensnared) and ensnared.get("stunned") != null:
 		ensnared.stunned = 0.0
 	# the card (with the relic: arena.ability_draws) arrives when the tentacle is done

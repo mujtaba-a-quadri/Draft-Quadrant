@@ -42,30 +42,66 @@ The pause menu (Esc) has a **Title screen** button, which abandons the match or 
 
 ### A run (first slice)
 
-A run is a string of fights with **one deck** against bots, one after another:
-Border Skirmish, Swamp Patrol, an elite (the **Ballista Matriarch** or the **South Sea Kraken**, drawn from the run seed), The Chained
-Keep. You start with a deliberately plain **10 card deck**: three Militia, an Elf Archer, a Honeycreeper Flock, a
+A run is one act with **one deck**. It starts with two picks: your **commander**
+(each brings its own relic) and **one more relic** from every relic but the
+commanders' own. Then comes the **map**: Slay the Spire's generation on a 7-wide
+grid, **10 floors**, floor 1 at the bottom and the boss on floor 10. Pick a room
+on floor 1, then one room per floor along the paths.
+
+| Room | What it does |
+| --- | --- |
+| Monster | a fight against a bot; the decks get harder every three floors |
+| Elite | the **Ballista Matriarch** or the **South Sea Kraken**; a relic when won |
+| Campfire | **Rest** (heal your commander 60 % of its max HP) or **Smith** (upgrade a card) |
+| Merchant | placeholder: a text box, then on to the next floor |
+| ? | placeholder: a text box, then on to the next floor |
+| Treasure | a relic (all of floor 5) |
+| Boss | none yet: **You did it!!** |
+
+Floor 1 is all fights, floor 5 all treasure and floor 9 all campfires. No elites
+or campfires before floor 4, no campfire on floor 8, and no elite, campfire or
+shop straight after the same.
+
+You start with a deliberately plain **10 card deck**: three Militia, **Archibald** (a weaker archer), a Honeycreeper Flock, a
 Firebolt, the Alchemist, two cards that draw (Hot Chicken, Snowman) and **Humbaba** as the one win
-condition, so every card you draft is a visible step up. Border Skirmish's bot plays the same kind of
+condition, so every card you draft is a visible step up. The first floors' bots play the same kind of
 basics.
 
-* **Your commander tower's HP carries over** from fight to fight. Your side
-  towers, and everything on the enemy side, come back full every time.
+* **Your commander tower's HP carries over** from fight to fight, and only a
+  campfire heals it.
+* **Your side towers carry over too**: after each fight one still standing gets
+  back 70 % of the HP it is missing, and one that fell is rebuilt at 45 % of its
+  max. The enemy side is fresh every fight.
+* **The enemy brings relics: its commander's own, plus one per floor** (floor 1:
+  one more, floor 5: five more), drawn from the award pool by the run seed.
+  **Elites bring none**, but start with **+1 Puissance and +1 Armor per floor**.
+* **Spoils of War.** After a regular fight you pick one of two paths: **claim one
+  of the enemy's relics** (any you do not hold, not a commander's own), which is
+  the whole reward; or **raid their deck**: take one of their cards, then choose
+  a card reward as usual (take, take two with Fuel for the Fire, or skip). Elites
+  keep the plain card reward (they have no deck and already pay a relic).
+* **Upgraded cards** (`<name>+`, the name in your colour) land with +25 % HP and
+  damage, unless the card has its own upgrade: **Elf Archer+** keeps her stats
+  and gets **6.5 tiles of reach** (sight 7.5), enough to shoot a side tower from
+  outside its 7. A stand-in until every card has its own upgrade.
+* **A commander under half HP shuts its eyes and stops shooting** (three z's
+  drift off it). Its ability still works. A run's commander can start a fight
+  that way, since its HP carries over.
 * **Win** and, after a moment, **Choose a Card** comes up: three different full
   cards (face and description) and **Skip**. Hovering a card grows it a little;
   hovering an icon on it shows what the icon means; hovering Skip grows and lights
   it. Click a card or press **1 – 3** to add it to your deck, or Skip (**S**);
-  either way the next fight starts. Enter does
-  not skip it. The three offered are fixed for that run and fight, and can be
-  cards you already have. No reward after the last fight.
+  then Enter goes back to the map. Enter does not skip the reward. The three
+  offered are fixed for that run and room, and can be cards you already have.
+  A relic comes with every elite won and every second regular fight won.
 * **Lose** (your commander falls, or the clock runs out without you having taken more towers than
   you lost: in a run, level towers is a loss and tower HP never decides it) and
   the run is over; **Enter** (or R) starts a new one.
-* Your hero ability is fixed for the whole run; the enemy gets the other one.
-* The run's position, commander HP and deck size are shown left of the board.
+* Your commander is fixed for the whole run; the enemy gets one of the others.
+* The map shows your commander, its HP, your side towers' HP, your relics and
+  your deck; a fight shows the floor and your relics left of the board.
 
-A real act and its map are the next steps; the four fights above are
-placeholders.
+One act for now; the boss, the shop and the ? rooms are placeholders.
 
 ## Controls
 
@@ -126,7 +162,12 @@ is the same size, shrunk so the whole column fits the panel.
   (`arena.POCKET`, mirrored for the other lane and the other player).
 * **View modes** — solo layout (cards on the left third, arena on the right,
   opponent info strip) and dual hotseat (both hands). Tab toggles; the panel
-  button does the same.
+  button does the same. In solo view the opponent's hand is a row of small card
+  backs along the top above their half, with **cards / hand size** at its right
+  end, and the column on the right holds **their relics**, laid out like yours
+  but mirrored (hover one for what it does). Tab swaps the two: their hand face
+  up in the column, their relics small along the top (ring and count still
+  showing, the name and text only on hover).
 * Three towers per side: two princess towers and one **commander (king) tower**, **250 HP each**. Princess towers shoot **7 tiles**, the commander tower **8**.
   The princess towers stand in line with the bridges (centred on columns 5 and 13,
   rows 6 and 24); the commanders sit at rows 3 and 27. Their hitbox is a circle of
@@ -146,8 +187,8 @@ is the same size, shrunk so the whole column fits the panel.
   From double gold on, ability cooldowns are halved and card draws come **two seconds faster**.
   If sudden death runs out: in a **run** that is a loss (an elite has to be killed); in a plain match
   it goes to **more tower HP left** (all standing towers summed), and level on that is a draw.
-* **42 cards in the game, 40 in each deck** — Pen and the Magma Whelp are not dealt out; they only
-  arrive when Penny / the Obsidian Whelp is played. (The Nekomancer's Rat Skeletons and the Ant Hill's ants are summons, not cards.) **3 cards dealt** at the start (`OPENING_HAND`), **at most 6 in hand** (`HAND_MAX`), 1 "next", cycling exactly like
+* **50 cards in the game, 48 in each deck** — Pen and the Magma Whelp are not dealt out; they only
+  arrive when Penny / the Obsidian Whelp is played. (The Nekomancer's Rat Skeletons, the Lich's Raptor Skeletons and the Ant Hill's ants are summons, not cards.) **3 cards dealt** at the start (`OPENING_HAND`), **at most 6 in hand** (`HAND_MAX`; the Bottomless Satchel makes it 7), 1 "next", cycling exactly like
   Clash Royale: play a card and it goes to the back of the queue. Both decks are
   **shuffled fresh every match**, independently of each other. **A deck may hold several copies
   of a card**; each copy is its own card (its own slot, its own Firebolt charges).
@@ -185,6 +226,7 @@ every size into `mockups/tcg/`, with an icon legend.
 | Hero | 3 | 150 | 25 / 1.0 s | Very high HP for the cost. Also rides down an airborne dragon. **Playing him draws one card** at once, and that is all: his gold does not pull the next draw closer, and the draw clock is left where it was |
 | Snowman | 2 | 90 | – | Stationary decoy, **60 s lifetime**, draws attention (7.5 tile lure). **On death: 3-tile blast for 30 damage and a 3 s / 30 % slow** (troops only, dark blue tint). **Playing it draws one card** at once, and that is all: its gold does not pull the next draw closer, and the draw clock is left where it was |
 | Slate | 3 | **200** | 12 / 1.6 s | Slow tank that ignores every moving troop — only structures and towers |
+| Wìkobòzowin (moose) | 7 | **460** | **34** stomp / 1.6 s; **55** hind kick | A huge moose whose antlers bend gravity (the name is the contemporary Algonquian word for gravity). **Giant.** When an enemy troop is **3 – 4.5 tiles** away (centre to centre) it stops and lowers its head as if to charge for **0.5 s**, then a purple pulse drags that troop, and every other enemy troop in a **40° cone** around it, **2 tiles** closer (never past its body; giants and buildings are not pulled; **5 s** cooldown; a stun or shove during the wind-up cancels it). Up close it rears and **stomps**. A **melee** enemy hitting it **from behind** while it is busy with something else gets one **hind-leg kick** out of turn: **55**, a **1 s stun** and a **1 tile** shove (2.5 s cooldown), then it goes back to its target |
 | Humbaba (troll) | 5 | **330** | 40 / 1.8 s, **1.2 tile tree club** | The tank: a mossy swamp troll who walks slowly at **buildings and towers only** and ignores troops. He swings a whole tree, held **by the middle of the trunk** (as much tree behind his hands as in front), so its reach is **1.2 tiles**. **Giant**: Penny cannot carry him off in her leap |
 | The Chained Dragon | 9 | **420** | claw 45 / 1.4 s → **25 fire per second** | A green brute with his **wings** chained (the hands are free — it can still claw). At half HP the chains burst, he takes the sky and **breathes straight down** in **your team's colour**: a **2 tile burning patch** under and just ahead of him doing **25 damage a second**. It **burns friend and foe alike** — anything on the ground under him, your own troops included — but flyers are above it. He flies until the fire is landing on his target, so **the tower he is attacking burns too**, and he hovers there pouring it on |
 | Alchemist | 4 | 55 | 45 splash (1.4 tiles) / 2.0 s | At ≤50% HP it flips team, charges the nearest **tower or building** at high speed and detonates for 100. After turning it ignores troops entirely |
@@ -214,7 +256,8 @@ every size into `mockups/tcg/`, with an icon legend.
 | Lizard Brawlers | 4 | 95 ×2 | **14** / 1.0 s each, melee claws | Two frilled lizards in belted gis, landing side by side. Plain melee: no weapon, no trick, they go for the nearest thing and claw it. Each keeps its own HP |
 | Militia | 2 | 80 | **9** / 1.0 s, 0.6 tile spear | A farmhand with a spear and a pot-lid shield: the plain melee basic of the starter deck. Never offered as a card reward (every card not in the starter deck can be) |
 | Ballista | 5 | 220 | **34** siege bolt / 3.0 s, **7.5 tiles**, buildings and towers only | **The first moving building.** A lizardfolk engineer lifts the back of the stock and **wheels it forward** (0.45 tiles/s); once something is in reach he sets it down and winds the string back for each shot. It is a building by every rule (building-hunters go for it, shoves do nothing, it holds no tile) but it walks, and it has **no lifetime**. Up a lane it **sets down on the middle of the bridge, 9 tiles from the enemy side tower's centre: out of that tower's 7-tile reach**, so only troops can stop it. Uncontested it takes about 22 s to bring a side tower down |
-| Elf Archer | 4 | 110 | **20** / 1.3 s, **5.5 tiles**, hits air | A hooded elf with a longbow: a plain ranged troop with the longest reach of any troop, shooting **ground or air**. The string comes back as the next shot comes due. In the run's starter deck, never offered as a card reward |
+| Elf Archer | 4 | 110 | **20** / 1.3 s, **5.5 tiles**, hits air | A hooded elf with a longbow: a plain ranged troop with the longest reach of any troop, shooting **ground or air**. The string comes back as the next shot comes due. **Upgraded:** reach 6.5 (outranges a side tower), nothing else |
+| Archibald | 3 | 80 | **13** / 1.5 s, **5 tiles**, hits air | A bard in a feathered hat and a fur-trimmed cape who shoots arrows off his **yazh**, a peacock-headed harp. A weaker, cheaper archer for **ground or air**. In the run's starter deck, never offered as a card reward |
 | Mated Mantises | 5 | **150 + 120** | claws **14** / 1.0 s (0.8 tiles); scythe **12** / 1.6 s (**4 tiles**, hits air) | One card, **two bodies**: the male lands on the tile, the **female 3.5 tiles behind him** (towards your side, pulled forward off water). He claws; she throws a **spinning scythe**. When he drops to **25 %** she **leaps on him from wherever she is** (0.55 s; he is frozen and unkillable while she is in the air) and **bites his head off**: he is out of the fight at once and his headless body lies there for 3 s. She heals **+50 % of her max HP, up to 125 %** (the extra shows as a brighter run of bar past its end), gets **Wu's rage without the regen** (5 s of 1.25x speed and attack speed, a red line under her bar) and from then on **claws (18 / 1.0 s, 0.8 tiles) as well as throwing**. Shot down in mid-leap, she lets him go and he fights on. Numbers: `devour` in `card_db.gd` |
 | Poison Dart Frog | 1 | 25 | **10 poison**, once | A glossy black frog striped in a brighter version of **your colour**, on blue spotted legs. It never walks: it **hops 0.7 tiles** at a time (0.22 s in the air, 0.45 s sitting, about a tile a second). It has **no attack**. The moment any ground enemy — troop, building or tower — has its edge within **2 tiles**, it **leaps** on the nearest one (following it through the air), lands, and **bursts**: **10 poison** on every ground enemy the **0.5 tile** circle touches, and the frog is gone. Flyers are out of its reach. Poison never wears off (see the spider) |
 | Phalanx | 8 | 70 ×6, **shield 60** each | spear **14** / 1.3 s, **1.7 tiles**; dagger **8** | Six spartans, **three across and two deep**, so the back rank pokes over the front. Each **raises its shield by the Obsidian Whelp's rules**: an enemy unit within **3 tiles** (edge to edge) or a hit; lowered once nothing is in 3 tiles and **2 s** have passed unhit. The hit that raises it lands on the spartan; while raised, **every hit lands on the shield's own 60 HP** (burn and poison go past it), and he **keeps walking and poking, slower** (60 % move, 1.3× the poke interval). A **broken shield** means a **dagger**: with the target within **1 tile** he stabs between pokes (poke, stab, poke… each 0.65 s apart). Ground only |
@@ -224,7 +267,14 @@ every size into `mockups/tcg/`, with an icon legend.
 | Meerkats | 2 | 22 ×4 | 5 / 0.6 s, melee | Four fast (1.9), fragile biters in a square |
 | Ant Hill | 4 | 140 | – | A 1 × 1 mound with a **60 s lifetime**. An **ant** crawls out of the front **1 s after it lands and every 1.2 s after** (about fifty in all) |
 | Ant | – | 8 | 2 / 1.0 s, melee | From the Ant Hill, never dealt. Slow (0.55), tiny, ground only. Ants walk the shortest way to a tower. **Ants ignore troops and go for buildings** (a building within reach of their sight is bitten first), **until a troop kills an ant**: that troop is **marked for 10 s**, and every ant that sees it within 4 tiles swarms it for as long as the mark lasts. With several killers marked, each ant takes the **closest**, not the latest |
+| Lich | 7 | 360 | **40** scythe / 2.0 s, **3 tiles**, hits air; **20** within 2 tiles | A crowned skeleton in a rotted robe, the scythe over his shoulder until he swings it. The scythe sweeps a **140° arc** centred on the target (turned from the middle of the board toward its edge, like Laniakea's cleave), out to **3 tiles**, and hits everything in it, ground and air. The blade's edge bites hardest: a body whose near side is **within 2 tiles** of him takes **half**. **Every unit that dies while he stands, either side, gives him its soul** (its full HP is banked; buildings are not units). When he falls the souls fly out of him and stand up as **Raptor Skeletons, one per 10 HP banked**: up to **12** on a circle 2.4 tiles out, then the rest draw a **pentagram** inside it, its five points first and then down its lines, until **52** close the whole figure (the most he can let out). Several Liches each take every soul |
 | Rat Skeleton | – | 20 | 6 / 0.8 s, melee | The Nekomancer's summon, never dealt. Quick (1.4), brittle, ground only |
+| Raptor Skeleton | – | 20 | 7 / 0.9 s, melee | The Lich's summon, never dealt. A raptor's bones, sickle claw up. Quick (1.5), brittle, ground only, holds no ground |
+| Pistol Shrimp | 3 | 120 | **22** splash (radius 1.0) / 2.2 s, **5 tiles**, ground only; **0.4 s stun** | The first **Aquatic** card. A coral shrimp with one snapping claw nearly as big as itself. Each snap fires a **cavitation bubble** that follows its target and bursts in a splash, **stunning** everything it catches. **Every snap kicks the shrimp 1.4 tiles straight back** from its target, so it has to walk back into range before the next one; the kick stops short of the river, a building or the board's edge. Real pistol shrimp stun prey this way, and the bursting bubble flashes with light |
+| Ammit | 8 | 520 | **35** claws / 1.5 s, melee, ground only; **Devour** | The Devourer of the Dead (**Divine**): a crocodile's head, a lion's forequarters, a hippo's hindquarters, creeping forward low to the ground (speed 0.45). **A troop under 100 HP is grabbed** instead of clawed: she bites it (her folded neck frills flare), **flings it 2.2 tiles into the air** (it turns over and shrinks as it flies), sits up into the regal pose of the papyrus, folds her frills, turns her head to the sky and snaps it down as it falls: **1.9 s** in all, during which she does nothing else and the victim can't be hurt or targeted. It then dies outright (shields, curls and guards don't help, but its own death still runs: souls, drones, summons) and she **heals 15**. If she dies mid-fling it drops back, alive. Giant |
+| Bombardier Beetle | 3 | 150 | **5** per pulse every 0.25 s for 2 s, **+3 burn** each; 36° cone, 2.5 tiles; ground only | A cream-and-black beetle (**Bug**). In reach it swings its banded abdomen down and forward under its legs (0.3 s) and **sprays for 2 s**: a pulse every 0.25 s hits and burns **everything on the ground in a narrow cone** in front of it, while the spray **slowly shoves it 0.5 tiles back**. Then a **1 s** pause and again while anything is in reach; if nothing is, the abdomen swings back and it walks on. Real bombardier beetles mix two chemicals that boil on contact and fire them in pulses |
+| Culverin Goblin | 4 | 160 | **70** splash (radius 1.2) / **5 s**, **7 tiles**, ground only | A small goblin (**Goblin**) with a bronze culverin longer than he is. The ball flies in a **high arc** and lands **where the target stood when he fired** (it doesn't follow). **Every shot kicks him 1 tile back** (stopped short by the river, a building or the edge), and the **5 s reload** is shown by his ramrod |
+| Mantis Shrimp | 4 | 260 | **50** / punch, melee; **1.5 s wind-up**, **2 tiles knockback**, **1 s stun**, **+10 burn** | A green banded shrimp (**Aquatic**) with two raptorial clubs. Once a target is in reach it **winds up for 1.5 s** (the clubs cock back and glow), then punches: **50 damage, knocked 2 tiles back, stunned 1 s and burned**. The wind-up is lost if the target leaves reach, and a stun breaks it. Buildings and towers take the damage and burn but don't move. 0.6 s recovery, then the next wind-up |
 | Magma Whelp | 1 | 30 | **5 burn** per feather / 1.4 s, **2 tiles** | The Obsidian Whelp's molten twin, never dealt. **Flies**, and flicks flaming feathers at **ground and air** within 2 tiles: no impact damage, just 5 burn each. Playing it brings the **Obsidian Whelp back into the hand slot**; neither twin ever returns to the deck |
 
 Tower fire: 12 damage / 1.0 s, 6 tile range. Towers shoot the nearest enemy unit
@@ -304,7 +354,11 @@ without redoing animation:
 
 * **Deploy** — 0.5 s delay after hitting the board. The unit drops in stretched to
   almost a line (y 2.6x / x 0.32x, lifted 92 px) and squashes on landing
-  (y 0.68x / x 1.22x). It cannot move or attack until the timer ends.
+  (y 0.68x / x 1.22x). It cannot move or attack until the timer ends. **Played on or
+  past the river** (a bridge deck, or the enemy's half) the delay is **1.5 s**
+  (`arena.FORWARD_DEPLOY_DELAY`): the same drop, then it stands there longer. **While it
+  is still falling in** (the stretched first 0.26 s) it is out of the enemy lists: nothing
+  targets it, nothing hits it, and no ability can be aimed at it.
 * **Attack** — a 0.14 s lunge: +20 % scale along the axis of the target direction,
   −10 % across it.
 * **Hurt** — a light pink flash for exactly 2 physics frames.
@@ -409,6 +463,7 @@ screen). They sit in a column left of the board, a second column once you hold m
 | **Miser's Ledger** | Every 4th gold you earn over time comes as 2 |
 | **Lucky 7** | Whenever your gold climbs from 7 to 8 over time, you get 2 gold instead of 1 (gifts like the Metronome's do not count). Its ring fills with your gold on the way to 8 |
 | **Field Dressing** | Your commander heals 10 at the start of each fight |
+| **Bottomless Satchel** | Your hand holds 1 more card (7) |
 | **Fuel for the Fire** (Flammenmeister's own) | Skip a card reward and the next one shows **4 cards**, but you cannot take just 1: **skip** (and the next stays this way) or **take 2 and remove a card** from your deck (then the next is normal) |
 | **Warlord's Horn** (the Goblin Warlord's own) | Your king tower deals 1.5x damage |
 | **Abyssal Pearl** (the Jelly's own) | When you drop to 0 gold, the pearl floats down from the relic column and becomes your **first gold**; the gold that was filling carries on as the second. Spend the pearl (back to no whole gold) and it floats back up; once a first gold of your own has come in, the next drop to 0 brings it down again. While it rests, its ring fills with that first gold |
@@ -432,7 +487,7 @@ at the run's base (0 for now; relics will raise it) and build up during the figh
   and chip damage far more than one big hit.
 * **Damage over time is untouched**: burn, poison and the drone tick at full value either way.
 
-A side's non-zero values show as a sword and a shield badge over its commander. The **Dominion** cards and the Whetstone / Tortoise Shell relics grant them (scaling elites are still the plan); in the Tab view **P** adds 1 Puissance and **O** 1 Armor to
+A side's non-zero values show as a sword and a shield badge over its commander. The **Dominion** cards and the Whetstone / Tortoise Shell relics grant them, and an elite starts with its floor's worth of each; in the Tab view **P** adds 1 Puissance and **O** 1 Armor to
 player 1, with **Shift** for player 2. Check: `--scenario=scaling --log`.
 
 ## Hero abilities
@@ -446,9 +501,9 @@ the tentacle's when it dies, Shiesty's **either way**, caught or home (`arena.ab
 
 | Ability | Effect |
 | --- | --- |
-| **Tentacle** | Bursts from the ground under the enemy troop with the most HP, **coils round it** (more turns for a bigger body, drawn in the caster's team colour) and holds it for **4 s**, **squeezing for 7 on the grab and every 1.6 s after** (21 over a full hold; the coil visibly tightens on each squeeze). The kraken elite's burrowing arms use the same tentacle. The tentacle has **20 HP**; the ensnared side's own units or towers can kill it to free their troop early. (With the draw relic, its card comes when it dies) |
-| **Kindle** (Flammenmeister, a flame elemental) | **Aimed**: the button arms it, then click a unit. On a **friendly** troop or building: **6 HP a second for 4 s** (24 in all). On an **enemy** one: a **weaker Firebolt** from his own tower, homing on it, **30 burn** (the card's is 60). Right-click or Esc puts it away unspent |
-| **Drone** (Man-Mantis, a humanoid mantis) | **Aimed**: click an enemy troop or building (not one already carrying a drone). The drone eats **5 HP a second** out of it **until it dies**, whatever kills it; then a **parasite bursts out on your side**, sized by the damage the drone did: **up to 20 — Drone Larva** (a worm, 30 HP, 5 dmg), **up to 60 — Drone Nymph** (reared up, head, feelers, hooks; 80 HP, 10), **up to 150 — Drone Stalker** (on two legs, scythe arms; 170 HP, 22), **over 150 — Drone Monstrosity** (a second Man-Mantis, caped; 380 HP, 40). Big hosts make big parasites, but take longer to die |
+| **Tentacle** | **Aimed**: the button arms it, then click an **enemy troop** (not a building or tower; flyers are fair game). It bursts from the ground under it, **coils round it** (more turns for a bigger body, drawn in the caster's team colour) and holds it for **4 s**, **squeezing for 7 on the grab and every 1.6 s after** (21 over a full hold; the coil visibly tightens on each squeeze). The kraken elite's burrowing arms use the same tentacle. The tentacle has **20 HP**; the ensnared side's own units or towers can kill it to free their troop early. (With the draw relic, its card comes when it dies) |
+| **Kindle** (Flammenmeister, a flame elemental) | **Aimed**: the button arms it, then click a unit or a **tower**. On a **friendly** troop, building or tower (your commander's too: click him while it is armed): **6 HP a second for 4 s** (24 in all). On an **enemy** one: a **weaker Firebolt** from his own tower, homing on it, **30 burn** (the card's is 60). Right-click or Esc puts it away unspent |
+| **Drone** (Man-Mantis, a humanoid mantis) | **Aimed**: click an enemy troop (not a building or tower, and not one already carrying a drone). The drone eats **5 HP a second** out of it **until it dies**, whatever kills it; then a **parasite bursts out on your side**, sized by the damage the drone did: **up to 20 — Drone Larva** (a worm, 30 HP, 5 dmg), **up to 60 — Drone Nymph** (reared up, head, feelers, hooks; 80 HP, 10), **up to 150 — Drone Stalker** (on two legs, scythe arms; 170 HP, 22), **over 150 — Drone Monstrosity** (a second Man-Mantis, caped; 380 HP, 40). Big hosts make big parasites, but take longer to die |
 | **Shiesty** | Launches **Shiesty** from your king tower at the enemy tower with the most HP (leftmost on a tie). The flight out is **invincible and untargetable** — nothing can see or touch him until he lands. He hits once for 30 and **steals 1 gold**, then runs home: reaching your tower keeps the loot, being killed on the way hands it back. He is a thief, not a soldier — **towers ignore him entirely** and he **gives you no map presence**; only troops can stop him, and only on the way home. **He picks his way home as he lands**: the bridge whose half of the board holds fewer enemy troops that could attack him (the nearer bridge on a tie), and he **never turns back** once he has chosen, whatever gets played after. With the draw relic, **either outcome pays one card** — getting home or being cut down; only the **coin** has to reach your tower |
 
 The bot holds the ability until it will pay off (it still needs gold ≥ 5 first):
@@ -459,8 +514,8 @@ The bot holds the ability until it will pay off (it still needs gold ≥ 5 first
   standing over — that tentacle dies on reveal for nothing.
 * **Shiesty** — never fires while enemy units and towers near the target will meet him, and never
   fires when the enemy has no gold to steal (nothing to deliver means no card either).
-* **Kindle** (gold ≥ 3) — burns an enemy its 30 burn would kill; else warms a friend that is fighting and
-  has lost at least 24 HP; else, with 8 gold or more, burns the enemy deepest into its half.
+* **Kindle** (gold ≥ 3) — burns an enemy its 30 burn would kill; else warms a friend that is fighting, or one of
+  its towers, that has lost at least 24 HP; else, with 8 gold or more, burns the enemy deepest into its half.
 * **Drone** — plants it in the enemy with the most HP, if that is over 40.
 
 Force your commander for testing: `--ability=tentacle`, `shiesty`, `flame` (or `flammenmeister`) or
