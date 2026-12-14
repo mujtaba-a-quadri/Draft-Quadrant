@@ -44,6 +44,8 @@ static func _board(ci: CanvasItem, a) -> void:
 			ci.draw_rect(span, Color(0.92, 0.35, 0.35, 0.07))
 		elif row > a.BAND_BOTTOM:
 			ci.draw_rect(span, Color(0.35, 0.55, 1.0, 0.07))
+	# each half's own water (terrain.gd): the channels, or the jelly's flood
+	_terrain_water(ci, a)
 	# river
 	var river_span: Rect2 = a.tile_rect(a.col_min(a.RIVER_TOP), a.RIVER_TOP).merge(
 		a.tile_rect(a.col_max(a.RIVER_BOTTOM), a.RIVER_BOTTOM))
@@ -72,6 +74,19 @@ static func _board(ci: CanvasItem, a) -> void:
 				var y3: float = br.position.y + 6.0 + float(k) * 16.0
 				ci.draw_line(Vector2(br.position.x + 2.0, y3), Vector2(br.end.x - 2.0, y3), Color(0.45, 0.31, 0.2), 1.5, true)
 		ci.draw_rect(br, DDArt.OUTLINE, false, 2.5)
+	# the jelly's piers, island to tower
+	for pr in a.terrain.pier_rects():
+		ci.draw_rect(pr, a.WOOD)
+		var long_x: bool = pr.size.x > pr.size.y
+		var n: int = int((pr.size.x if long_x else pr.size.y) / 12.0)
+		for k in range(1, n):
+			if long_x:
+				var px: float = pr.position.x + float(k) * pr.size.x / float(n)
+				ci.draw_line(Vector2(px, pr.position.y + 2.0), Vector2(px, pr.end.y - 2.0), Color(0.45, 0.31, 0.2), 1.5, true)
+			else:
+				var py: float = pr.position.y + float(k) * pr.size.y / float(n)
+				ci.draw_line(Vector2(pr.position.x + 2.0, py), Vector2(pr.end.x - 2.0, py), Color(0.45, 0.31, 0.2), 1.5, true)
+		ci.draw_rect(pr, DDArt.OUTLINE, false, 2.5)
 	# (control tint lives in DDControlLayer so it only repaints on change)
 	# one dashed line down the middle of the arena, splitting the two lanes: it
 	# runs the whole length of the board, from one commander's end to the other
@@ -94,6 +109,34 @@ static func _board(ci: CanvasItem, a) -> void:
 	ci.draw_rect(a.tile_rect(a.col_min(0), 0).merge(a.tile_rect(a.col_max(a.GRID_H - 1), a.BAND_TOP - 1)), DDArt.OUTLINE, false, 4.0)
 	ci.draw_rect(a.tile_rect(a.col_min(a.BAND_TOP), a.BAND_TOP).merge(a.tile_rect(a.col_max(a.BAND_BOTTOM), a.BAND_BOTTOM)), DDArt.OUTLINE, false, 4.0)
 	ci.draw_rect(a.tile_rect(a.col_min(a.GRID_H - 1), a.BAND_BOTTOM + 1).merge(a.tile_rect(a.col_max(a.GRID_H - 1), a.GRID_H - 1)), DDArt.OUTLINE, false, 4.0)
+
+
+## The halves' water: plain fills in the river's colour with a few drifting
+## glints, which run toward the river (the way the water flows).
+static func _terrain_water(ci: CanvasItem, a) -> void:
+	var rects: Array = a.terrain.water_rects()
+	if rects.is_empty():
+		return
+	for r in rects:
+		ci.draw_rect(r, a.WATER)
+	for r in rects:
+		var rr: Rect2 = r
+		# a glint per tile or so, offset by the rect so neighbours do not march in step
+		var long_x: bool = rr.size.x >= rr.size.y
+		var length: float = rr.size.x if long_x else rr.size.y
+		var across: float = rr.size.y if long_x else rr.size.x
+		var count: int = maxi(1, int(length * across / (a.TILE * a.TILE * 3.0)))
+		for i in count:
+			var seed_f: float = float(i) * 7.31 + rr.position.x * 0.013 + rr.position.y * 0.029
+			var along: float = fmod(a.clock * 18.0 + fmod(seed_f * 53.0, length), length)
+			var side: float = 6.0 + fmod(seed_f * 97.0, maxf(1.0, across - 12.0))
+			var seg: float = minf(14.0, length - along)
+			if seg < 3.0:
+				continue
+			if long_x:
+				ci.draw_line(rr.position + Vector2(along, side), rr.position + Vector2(along + seg, side), a.WATER_HI, 2.0, true)
+			else:
+				ci.draw_line(rr.position + Vector2(side, along), rr.position + Vector2(side, along + seg), a.WATER_HI, 2.0, true)
 
 
 # ---------------------------------------------------------------- deploy hint

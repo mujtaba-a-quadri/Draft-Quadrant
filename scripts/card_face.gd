@@ -89,8 +89,8 @@ static func tip_for(hit: Dictionary) -> Array:
 	return [String(tip[0]), body]
 
 const ATTACK_NAMES := {
-	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "archibald": "Yazh Bow", "lich": "Reaping Scythe", "shrimp": "Snap", "ammit": "Claws", "beetle": "Boiling Spray", "culverin": "Culverin", "mantisshrimp": "Cavitation Punch", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite", "raptorbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
-	"slate": "Jawbreaker", "hawk": "Dive", "hedgehog": "Quills",
+	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "archibald": "Yazh Bow", "lich": "Reaping Scythe", "shrimp": "Snap", "ammit": "Claws", "beetle": "Boiling Spray", "culverin": "Culverin", "mantisshrimp": "Cavitation Punch", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "rodents": "Bite", "rat": "Bite", "mouse": "Bite", "drake": "Claws", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite", "raptorbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
+	"slate": "Jawbreaker", "honeycreeper": "Dive", "hedgehog": "Quills",
 	"hero": "Sword", "alchemist": "Splash Potion", "zombie": "Claw",
 	"snowman": "—", "idol": "Taunt", "lizard": "Rifle", "warren": "Burrow",
 	"ovomachine": "Hatch", "laniakea": "Greatsword", "femme": "Needle",
@@ -159,6 +159,8 @@ const ATTACKS := {
 	"gilgamesh": [["melee", "Serpent Lash", 22, "2.5 tiles"], ["ranged", "Spear Throw", 45, "Enkidu, 3 - 4.5 tiles"],
 		["melee", "Spear", 24, "Enkidu, hits air"]],
 	"chicken": [["ranged", "Fire Peck", 5, "+5 burn, 3.5 tiles"], ["special", "Ram", 0, "after 3 hits: 30 burn splash"]],
+	"drake": [["ranged", "Azure Fireball", 20, "hovers 1 s first, 4.5 tiles"], ["melee", "Dive Landing", 48, "onto a ground troop: lands for good"],
+		["melee", "Claws", 24, "once grounded, every 1.1 s"]],
 	"laniakea": [["melee", "Cleave", 25, "140 deg arc, shoves 0.5"], ["melee", "Leap Slam", 50, "at flyers, stuns 0.5 s"]],
 	"femme": [["melee", "Needle Dash", 25, "from 3.5 - 4.5 tiles"], ["melee", "Combo", 12, "flick, stab, stab"]],
 	"neko": [["ranged", "Beam", 14, "4 tiles, ground or air"], ["special", "Ritual", 0, "2 Rat Skeletons every 4 s"]],
@@ -460,6 +462,20 @@ static func _hp_text(d: Dictionary, m: float = 1.0) -> String:
 	var hp := int(round(float(d["hp"])))
 	if d.has("partner"):
 		return "%d+%d" % [hp, int(round(float(DDCard.get_card(String(d["partner"]))["hp"]) * m))]
+	# a mixed swarm (swarm_kinds): each kind's HP and count, in formation order
+	if d.has("swarm_kinds"):
+		var order: Array = []
+		var counts := {}
+		for k in d["swarm_kinds"]:
+			if not counts.has(k):
+				order.append(k)
+				counts[k] = 0
+			counts[k] += 1
+		var parts: Array = []
+		for k in order:
+			var khp := int(round(float(DDCard.get_card(String(k))["hp"]) * m))
+			parts.append("%d ×%d" % [khp, int(counts[k])] if int(counts[k]) > 1 else str(khp))
+		return "+".join(parts)
 	# a swarm: HP of one body, then how many land
 	var n := int(d.get("count", 0))
 	if d.has("swarm_offsets") and n <= 1:
@@ -892,6 +908,7 @@ static func _trait_bar(ci: CanvasItem, kind: String, bar: Rect2, s: float) -> vo
 ## whole formation, scaled to fit, so the card reads like the deploy preview.
 static func _draw_art(ci: CanvasItem, kind: String, art: Rect2) -> void:
 	var offsets: Array = DDCard.get_card(kind).get("swarm_offsets", [])
+	var body_kinds: Array = DDCard.get_card(kind).get("swarm_kinds", [])
 	if offsets.is_empty():
 		ci.draw_set_transform(art.get_center() + Vector2(0, art.size.y * 0.14), 0.0, Vector2.ONE)
 		if kind == "gilgamesh":
@@ -900,7 +917,7 @@ static func _draw_art(ci: CanvasItem, kind: String, art: Rect2) -> void:
 			DDArt.mantis_pair(ci, art.get_center() + Vector2(0, art.size.y * 0.1), art.size.y * 0.3)
 		elif kind == "dragon":
 			DDArt.dragon(ci, art.size.y * 0.30, 1.0, 0.0, false)
-		elif kind == "hawk":
+		elif kind == "honeycreeper":
 			DDArt.bird(ci, art.size.y * 0.34, 1.0, 0.0, true)
 		else:
 			DDArt.creature(ci, kind, art.size.y * 0.34, 1.0, 0.0)
@@ -920,7 +937,8 @@ static func _draw_art(ci: CanvasItem, kind: String, art: Rect2) -> void:
 		# card art uses the same orientation so the two line up
 		var at: Vector2 = centre + Vector2(float(off[0]), -float(off[1])) * unit_scale
 		# the lead bird is the red i'iwi: the card shows it too
-		DDArt.icon(ci, kind, at, unit_scale * 0.44, 0.0, i == 0)
+		var bk: String = String(body_kinds[i]) if i < body_kinds.size() else kind
+		DDArt.icon(ci, bk, at, unit_scale * 0.44, 0.0, i == 0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

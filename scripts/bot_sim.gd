@@ -38,6 +38,8 @@ func _ready() -> void:
 	arena._build_decks(seed_value * 977 + 31)
 	var ability_first := int(float(seed_value) / 2.0) % 2 == 0
 	arena.ability = ["tentacle", "shiesty"] if ability_first else ["shiesty", "tentacle"]
+	# the jelly's half is flooded: the board follows the commanders
+	arena.apply_terrain()
 	arena._setup_bots()
 	var other = arena.bots[v2_team]
 	if other != null and is_instance_valid(other):
@@ -59,6 +61,7 @@ func _control(s: int) -> void:
 	arena.winner = -1
 	arena._build_decks(s * 977 + 31)
 	arena.ability = ["tentacle", "shiesty"] if int(float(s) / 2.0) % 2 == 0 else ["shiesty", "tentacle"]
+	arena.apply_terrain()
 	arena._setup_bots()
 	started = true
 	print("BOTSIM start seed=%d v2=-1" % seed_value)

@@ -68,7 +68,7 @@ class Sheet extends Node2D:
 					TCG.card(self, c[i], Rect2(24.0 + 190.0 * float(i), 808.0, 179.0, 250.0), false)
 			"hands":
 				_title("Hands at the game's own widths (DDCard.hand_size over a 1100 px panel), 1.4 tall")
-				var deck := ["neko", "hero", "fu", "chicken", "slate", "ovomachine", "fireball", "phalanx", "wolves", "hawk"]
+				var deck := ["neko", "hero", "fu", "chicken", "slate", "ovomachine", "fireball", "phalanx", "wolves", "honeycreeper"]
 				var y := 64.0
 				for n in [4, 6, 8, 10]:
 					var sz: Vector2 = DDCard.hand_size(1100.0, n)

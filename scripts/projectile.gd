@@ -89,6 +89,11 @@ func setup(a: Node2D, f: Vector2, t: Vector2, tm: int, dm: float, sp: float, k: 
 		home_point = owner_n.position
 	if speed_override > 0.0:
 		speed_px = speed_override
+	# payload "flight": seconds in the air whatever the distance (the culverin's
+	# ball), so the speed comes from this leg and overrides any shot speed
+	var flight := float(payload.get("flight", 0.0))
+	if flight > 0.0:
+		speed_px = leg / flight
 	z_index = 12
 	if kind == "alchemist":
 		radius_px = 9.0
@@ -260,6 +265,19 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, 7.0 * fl, Color(1.0, 0.45, 0.12, 0.55))
 		draw_circle(Vector2.ZERO, 4.0 * fl, Color(1.0, 0.75, 0.3))
 		draw_arc(Vector2.ZERO, 7.0 * fl, 0.0, TAU, 16, Color(1.0, 0.9, 0.55, 0.8), 1.5, true)
+		return
+	if kind == "drakefire":
+		# the Azure Drake's fireball: a blue flame with a white-hot core and a
+		# short tail back along its flight
+		var df: float = 1.0 + 0.2 * sin(clock * 26.0)
+		var back_dir := (from - to).normalized() if from.distance_to(to) > 1.0 else Vector2.LEFT
+		for k in 3:
+			var p: Vector2 = back_dir * (5.0 + 5.0 * float(k))
+			draw_circle(p, (6.0 - 1.6 * float(k)) * df, Color(0.3, 0.55, 1.0, 0.45 - 0.12 * float(k)))
+		draw_circle(Vector2.ZERO, 8.0 * df, Color(0.25, 0.5, 1.0, 0.55))
+		draw_circle(Vector2.ZERO, 4.6 * df, Color(0.55, 0.8, 1.0))
+		draw_circle(Vector2.ZERO, 2.2, Color(0.95, 0.98, 1.0))
+		draw_arc(Vector2.ZERO, 8.0 * df, 0.0, TAU, 16, Color(0.75, 0.9, 1.0, 0.8), 1.5, true)
 		return
 	if kind == "cannonball":
 		# up in an arc: a shadow on the line, the ball over it

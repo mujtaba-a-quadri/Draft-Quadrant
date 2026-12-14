@@ -760,6 +760,27 @@ func _process(delta: float) -> void:
 			arena.spawn_troop("fu", 0, arena.tile_center(9.5, 20.5))
 			arena.spawn_troop("fu", 1, arena.tile_center(9.5, 9.5))
 			print("[bench] %d units" % arena.units.size())
+	elif scenario == "terrain":
+		# the goblin's channels on the left, the jelly's flood on the right, a
+		# shrimp in each channel and a militia wading; one picture with --shots=
+		if _at(0.3):
+			arena.bot_players = [false, false]
+			for b in arena.bots:
+				if b != null and is_instance_valid(b):
+					b.enabled = false
+			arena.ability = ["shiesty", "tentacle"]
+			arena.apply_terrain()
+			arena.spawn_troop("shrimp", 0, arena.tile_center(3.5, 21.5))
+			arena.spawn_troop("mantisshrimp", 0, arena.tile_center(14.5, 21.5))
+			arena.spawn_troop("militia", 0, arena.tile_center(8.5, 9.5))
+			arena.spawn_troop("shrimp", 1, arena.tile_center(8.5, 4.5))
+		if _at(3.0):
+			for u in arena.units:
+				if is_instance_valid(u) and not u.dead:
+					print("[terrain] %s team %d at col %.2f row %d swimmer=%s status=%d" % [u.kind, u.team, arena.col_f(u.position), arena.tile_of(u.position).y, str(u.swimmer), int(u.status)])
+			if shot_dir != "":
+				await _capture()
+			get_tree().quit()
 	elif scenario == "win":
 		if _at(0.4):
 			for tw in arena.towers:
@@ -1177,17 +1198,17 @@ func _bot_steps() -> void:
 
 func _swarm_steps() -> void:
 	if _at(0.2):
-		var lead = arena.spawn_troop("hawk", 0, arena.tile_center(8.5, 19.5))
+		var lead = arena.spawn_troop("honeycreeper", 0, arena.tile_center(8.5, 19.5))
 		probe = lead
 		var birds := 0
 		for u in arena.units:
-			if is_instance_valid(u) and String(u.kind) == "hawk":
+			if is_instance_valid(u) and String(u.kind) == "honeycreeper":
 				birds += 1
 		print("[swarm] birds=%d lead_hp=%d lead_r=%.2f first_hp=%d" % [birds, int(lead.hp), lead.radius_t, int(lead.hp)])
 		print("[swarm] hits_air alchemist=%s fu=%s hawk=%s slate=%s" % [
 			str(bool(DDCard.get_card("alchemist").get("hits_air", false))),
 			str(bool(DDCard.get_card("fu").get("hits_air", false))),
-			str(bool(DDCard.get_card("hawk").get("hits_air", false))),
+			str(bool(DDCard.get_card("honeycreeper").get("hits_air", false))),
 			str(bool(DDCard.get_card("slate").get("hits_air", false)))])
 	if _at(1.2):
 		var d = arena.spawn_troop("dragon", 0, arena.tile_center(8.5, 16.0))
@@ -1196,7 +1217,7 @@ func _swarm_steps() -> void:
 		print("[swarm] dragon for team 1 max=%d hp=%d" % [int(d.max_hp), int(d.hp)])
 	if elapsed > 1.3:
 		for u in arena.units:
-			if not is_instance_valid(u) or String(u.kind) != "hawk":
+			if not is_instance_valid(u) or String(u.kind) != "honeycreeper":
 				continue
 			var t = u.target
 			if t != null and is_instance_valid(t) and String(t.kind) == "dragon":
@@ -1208,7 +1229,7 @@ func _swarm_steps() -> void:
 				d2 = u
 		var bird_targets_dragon := false
 		for u in arena.units:
-			if is_instance_valid(u) and String(u.kind) == "hawk" and u.target == d2:
+			if is_instance_valid(u) and String(u.kind) == "honeycreeper" and u.target == d2:
 				bird_targets_dragon = true
 		print("[swarm] dragon flying=%s hp=%s | bird_targets_dragon=%s" % [
 			str(d2.flying) if d2 != null else "gone",
@@ -1217,7 +1238,7 @@ func _swarm_steps() -> void:
 	if _at(4.2):
 		var alive := 0
 		for u in arena.units:
-			if is_instance_valid(u) and String(u.kind) == "hawk" and not u.dead:
+			if is_instance_valid(u) and String(u.kind) == "honeycreeper" and not u.dead:
 				alive += 1
 		print("[swarm] birds alive after tower fire=%d | a bird locked onto the dragon at some point=%s" % [alive, str(saw_air_target)])
 
@@ -2062,7 +2083,7 @@ func _gil_steps() -> void:
 			u.ground_speed = 0.0
 		print("[gil] pair: gil=%s enk=%s gap=%.2f tiles" % [str(gil != null), str(enk != null),
 			arena.tiles_between(gil.position, enk.position)])
-		var hawk: Node = _lani_dummy("hawk", enk.position + Vector2(4.0 * t, 0.0))
+		var hawk: Node = _lani_dummy("honeycreeper", enk.position + Vector2(4.0 * t, 0.0))
 		hawk.hp = 999.0
 		hawk.max_hp = 999.0
 	if _at(0.9):
@@ -3207,7 +3228,7 @@ func _boomerang3_steps() -> void:
 func _fuair_steps() -> void:
 	if _at(0.2):
 		alch = arena.spawn_troop("fu", 0, arena.tile_center(6.5, 18.5))
-		var flyer = arena.spawn_troop("hawk", 1, arena.tile_center(6.5, 18.0), true)
+		var flyer = arena.spawn_troop("honeycreeper", 1, arena.tile_center(6.5, 18.0), true)
 		probe = flyer
 		alch.deploy_timer = 0.0
 		flyer.deploy_timer = 0.0
@@ -3989,7 +4010,7 @@ func _valkyrie_steps() -> void:
 		rb.deploy_timer = 0.0
 		rb.speed = 0.0
 		vk_swarm.append(rb)
-		vk_hawk = arena.spawn_troop("hawk", 1, arena.tile_center(9.5, 21.5), true)
+		vk_hawk = arena.spawn_troop("honeycreeper", 1, arena.tile_center(9.5, 21.5), true)
 		vk_hawk.deploy_timer = 0.0
 		vk_hawk.speed = 0.0
 		vk_hawk.dmg = 0.0
@@ -4113,15 +4134,24 @@ func _rewardui_steps() -> void:
 	if rs == null or not is_instance_valid(rs):
 		return
 	if _at(1.9):
-		# Spoils of War first: click the raid, then their first card
+		# Spoils of War first: click the raid, their first card (held), then Confirm
 		print("[rewardui] opens on %s: relics %s, their deck %s" % [rs.phase, str(rs.relic_choices), str(rs.deck_choices)])
-		for at in [rs.raid_panel().get_center(), rs.steal_rect(0).get_center()]:
+		for at in [rs.raid_panel().get_center(), rs.steal_rect(0).get_center(), rs.steal_rect(1).get_center(),
+				rs.steal_rect(1).get_center(), rs.steal_rect(0).get_center()]:
 			var pe := InputEventMouseButton.new()
 			pe.button_index = MOUSE_BUTTON_LEFT
 			pe.pressed = true
 			pe.position = at
 			pe.global_position = at
 			rs.get_viewport().push_input(pe, true)
+		# card 0 held, card 1 held instead, card 1 let go, card 0 held again: nothing taken yet
+		print("[rewardui] holding %d, stolen '%s', phase %s" % [rs.steal_pick, str(run.stolen), rs.phase])
+		var ce := InputEventMouseButton.new()
+		ce.button_index = MOUSE_BUTTON_LEFT
+		ce.pressed = true
+		ce.position = rs.back_rect().get_center()
+		ce.global_position = ce.position
+		rs.get_viewport().push_input(ce, true)
 		print("[rewardui] raided: took %s, phase now %s" % [str(run.stolen), rs.phase])
 	if _at(2.2):
 		print("[rewardui] choices %s, screen size %s" % [str(rs.choices), str(rs.size)])

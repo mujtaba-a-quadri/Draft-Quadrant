@@ -32,7 +32,7 @@ func _ready() -> void:
 
 
 class MockFace extends Node2D:
-	const KINDS := ["hero", "slate", "hawk", "hedgehog", "fireball"]
+	const KINDS := ["hero", "slate", "honeycreeper", "hedgehog", "fireball"]
 	const OPPS := ["dragon", "fu", "alchemist", "zombie", "warren", "idol", "firebolt", "hedgehog"]
 	var mode := "regular"
 
@@ -86,7 +86,7 @@ class MockFace extends Node2D:
 			draw_rect(shelf, Color(0.5, 0.5, 0.62), false, 2.0)
 			draw_string(font, shelf.position + Vector2(16, 24), "DEBUG — ALL CARDS  (overrides gold + next)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.92, 1.0))
 			var all := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon",
-				"chicken", "fu", "hawk", "zombie", "hedgehog", "lizard", "warren"]
+				"chicken", "fu", "honeycreeper", "zombie", "hedgehog", "lizard", "warren"]
 			var cw := 150.0
 			var ch := 132.0
 			for i in all.size():

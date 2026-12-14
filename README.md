@@ -98,10 +98,19 @@ basics.
   you lost: in a run, level towers is a loss and tower HP never decides it) and
   the run is over; **Enter** (or R) starts a new one.
 * Your commander is fixed for the whole run; the enemy gets one of the others.
+* **A blessing** opens every run, after you pick your commander: two of five gifts
+  (a card reward, a random relic, 2 random cards upgraded, 1 card of your choice
+  upgraded, 2 random cards added). It sits on the map as floor 0, under floor 1.
+* **Card Reward** rooms (a card on the map) offer three tall panels of one kind:
+  three species, three costs, or troop / building / spell. Pick one and three
+  cards of it are dealt: take one or skip (skipping works on the panels too).
+  A room's kind shows on the map only when it is 3 steps or fewer ahead of
+  you, or once it is on your floor or behind you; farther ones show a "?". The
+  Cartographer's Spyglass relic shows them all.
 * The map shows your commander, its HP, your side towers' HP, your relics and
   your deck; a fight shows the floor and your relics left of the board.
 
-One act for now; the boss, the shop and the ? rooms are placeholders.
+One act for now; the boss and the shop are placeholders.
 
 ## Controls
 
@@ -170,12 +179,35 @@ is the same size, shrunk so the whole column fits the panel.
   showing, the name and text only on hover).
 * Three towers per side: two princess towers and one **commander (king) tower**, **250 HP each**. Princess towers shoot **7 tiles**, the commander tower **8**.
   The princess towers stand in line with the bridges (centred on columns 5 and 13,
-  rows 6 and 24); the commanders sit at rows 3 and 27. Their hitbox is a circle of
+  rows 6 and 24; on the Celestial Jelly's side a tile further in, on 6 and 12, see
+  **Water** below); the commanders sit at rows 3 and 27. Their hitbox is a circle of
   0.9 tiles. A princess tower is drawn as an **8/2 eight-pointed star** (two squares, one turned
   45°, outline only) with its tips 1.0 tile out (`DDTower.STAR_TIP_T`), so the hitbox comes close
   to the tips without reaching them (`--scenario=towerstar` draws the hitbox rings). `--towers=diamond` draws the princess towers as diamond keeps (looks
   only; `res://scenes/tower_mock.tscn` compares the shapes against the hitbox).
   **Taking the commander tower wins the match outright** — princess towers alone never end it.
+* **Water.** Each half's ground follows its commander (`scripts/terrain.gd`):
+  * **Celestial Jelly**: the whole half is **flooded**, except an **island two
+    tiles deep** along the river (its last **two tiles at either edge** are water,
+    joining the flood to the river) and a **one-tile pier** from the island
+    straight into each princess tower. Those towers stand a tile further in
+    (columns 6 and 12), so each pier is one tile off the river bridge in front of it.
+  * **Every other commander**: a **one-tile channel** from each princess tower's
+    outer flank (the tile column between the tower and the board's edge,
+    columns 3 and 14, alongside the tower) down to the river.
+  * **Ground troops** go anywhere but the river (bridges excepted). In the
+    jelly's flood they **wade: Slow 40 %** while in it (a burn already on them
+    runs out first). The island, the piers and the channels are dry going.
+  * **Water troops** (`swims`: Pistol Shrimp, Mantis Shrimp) **never leave the
+    water**: the river (under the bridges too), the channels and the flood. They
+    are played only on water tiles and path through it; a target they cannot get
+    within reach of from the water is ignored. One swimming along a channel
+    **shoves ground troops sideways out of it**. Under a bridge or a pier they
+    pass beneath troops crossing above.
+  * Ground troops ignore a water troop out in the river unless it is within
+    their reach of the bank.
+  * Elites have no water on their half. `--terrain=plain` gives the old board
+    (no water but the river; water troops walk on land), for A/B runs.
 * **The clock runs in three phases**, each announced in big letters across the middle of the board
   (over the troops, under buildings and towers) and named in the clock chip at the top:
   1. **Single gold**: 1:30 in a plain match and the run's first fight, **+15 s for every regular fight
@@ -187,8 +219,8 @@ is the same size, shrunk so the whole column fits the panel.
   From double gold on, ability cooldowns are halved and card draws come **two seconds faster**.
   If sudden death runs out: in a **run** that is a loss (an elite has to be killed); in a plain match
   it goes to **more tower HP left** (all standing towers summed), and level on that is a draw.
-* **50 cards in the game, 48 in each deck** — Pen and the Magma Whelp are not dealt out; they only
-  arrive when Penny / the Obsidian Whelp is played. (The Nekomancer's Rat Skeletons, the Lich's Raptor Skeletons and the Ant Hill's ants are summons, not cards.) **3 cards dealt** at the start (`OPENING_HAND`), **at most 6 in hand** (`HAND_MAX`; the Bottomless Satchel makes it 7), 1 "next", cycling exactly like
+* **52 cards in the game, 50 in each deck** — Pen and the Magma Whelp are not dealt out; they only
+  arrive when Penny / the Obsidian Whelp is played. (The Nekomancer's Rat Skeletons, the Lich's Raptor Skeletons and the Ant Hill's ants are summons, not cards; so are the Rodent Gang's rat and mice.) **3 cards dealt** at the start (`OPENING_HAND`), **at most 6 in hand** (`HAND_MAX`; the Bottomless Satchel makes it 7), 1 "next", cycling exactly like
   Clash Royale: play a card and it goes to the back of the queue. Both decks are
   **shuffled fresh every match**, independently of each other. **A deck may hold several copies
   of a card**; each copy is its own card (its own slot, its own Firebolt charges).
@@ -229,6 +261,7 @@ every size into `mockups/tcg/`, with an icon legend.
 | Wìkobòzowin (moose) | 7 | **460** | **34** stomp / 1.6 s; **55** hind kick | A huge moose whose antlers bend gravity (the name is the contemporary Algonquian word for gravity). **Giant.** When an enemy troop is **3 – 4.5 tiles** away (centre to centre) it stops and lowers its head as if to charge for **0.5 s**, then a purple pulse drags that troop, and every other enemy troop in a **40° cone** around it, **2 tiles** closer (never past its body; giants and buildings are not pulled; **5 s** cooldown; a stun or shove during the wind-up cancels it). Up close it rears and **stomps**. A **melee** enemy hitting it **from behind** while it is busy with something else gets one **hind-leg kick** out of turn: **55**, a **1 s stun** and a **1 tile** shove (2.5 s cooldown), then it goes back to its target |
 | Humbaba (troll) | 5 | **330** | 40 / 1.8 s, **1.2 tile tree club** | The tank: a mossy swamp troll who walks slowly at **buildings and towers only** and ignores troops. He swings a whole tree, held **by the middle of the trunk** (as much tree behind his hands as in front), so its reach is **1.2 tiles**. **Giant**: Penny cannot carry him off in her leap |
 | The Chained Dragon | 9 | **420** | claw 45 / 1.4 s → **25 fire per second** | A green brute with his **wings** chained (the hands are free — it can still claw). At half HP the chains burst, he takes the sky and **breathes straight down** in **your team's colour**: a **2 tile burning patch** under and just ahead of him doing **25 damage a second**. It **burns friend and foe alike** — anything on the ground under him, your own troops included — but flyers are above it. He flies until the fire is landing on his target, so **the tower he is attacking burns too**, and he hovers there pouring it on |
+| Azure Drake | 5 | **260** | fireball **20**, dive landing **48**, claws **24** / 1.1 s | A small blue fire-breather, **deployed flying** and fast (2.0). With no troop in its aggro (5.5) it flies at the nearest tower or building and spits blue fireballs at it from 4.5 tiles. When a troop comes into aggro it **hovers for 1 s**, spits **one homing blue fireball**, then **tucks its wings and dives** at it (1.8x speed). Diving into a **ground troop** it **lands on it for 2x its claw damage** and is **grounded for good**: it walks (1.0), claws, and spits **one fireball at each new target**, with no more dives. Diving into a **flyer** it claws it once and stays in the air. Flying, only anti-air can hit it; grounded, anything can |
 | Alchemist | 4 | 55 | 45 splash (1.4 tiles) / 2.0 s | At ≤50% HP it flips team, charges the nearest **tower or building** at high speed and detonates for 100. After turning it ignores troops entirely |
 | Fireball | 5 | – | 40 splash + **70 burn**, shoves loose units 1.2 tiles out, then **10 burn a second** from the ground | Fired from your **king tower**; `tower_mult` cuts tower damage. The blast leaves the ground **burning for 4.2 s** across its whole 2.2 tile radius: every second (4 doses) it adds **10 burn** to each enemy troop, building or tower standing in it |
 | Dominion of Puissance | 2 | – | **+1 Puissance** for the rest of the fight | A **Dominion** (power) card: cast anywhere, it raises your side's Puissance by 1 until the fight ends, and is **used up** until the next fight. The bot casts one as soon as it has 3 gold to spare |
@@ -265,6 +298,7 @@ every size into `mockups/tcg/`, with an icon legend.
 | Goat Rider | 5 | 260 | **60 ram**, then **18** tomahawk / 1.1 s, melee | A painted warrior on a huge woolly mountain goat that walks at **buildings and towers only**. The **first hit on each new target is the goat's ram** (60); after that he chops at it with his tomahawk (18). **The wool:** a melee blow on the goat (struck up close by anything with less than 2 tiles of reach) puffs it up and **shoves the attacker 1 tile away**; the blow still lands. Projectiles and long reaches do not set it off |
 | Valkyrie | 5 | 280 | **64 charge**, then **32** lance / 1.5 s, melee; **35** lance through troops while charging | A rider on a black warhorse (mane and tail in your colour) that walks at **buildings and towers only**. After **1.5 s on the move** without a break the horse **charges at double speed** and she levels her lance: every enemy **ground troop** in her path takes **35** once (enough for any swarm body: ants, Rat Skeletons, Meerkats, Lizard Riflemen, Shiesty), and she rides on. The first blow on the building lands for **64**; then 32 every 1.5 s. Stopping, a stun or a shove ends the charge, and the 1.5 s start again |
 | Meerkats | 2 | 22 ×4 | 5 / 0.6 s, melee | Four fast (1.9), fragile biters in a square |
+| Rodent Gang | 1 | 18+12 ×2 | rat **6**, mice **4** / 0.8 s, melee bite | A rat in front and two mice behind it in a triangle (speed 1.5). A tower arrow (12) kills a mouse outright and the rat in two: the rat has 1.5x a mouse's HP and damage. **Playing it draws one card** |
 | Ant Hill | 4 | 140 | – | A 1 × 1 mound with a **60 s lifetime**. An **ant** crawls out of the front **1 s after it lands and every 1.2 s after** (about fifty in all) |
 | Ant | – | 8 | 2 / 1.0 s, melee | From the Ant Hill, never dealt. Slow (0.55), tiny, ground only. Ants walk the shortest way to a tower. **Ants ignore troops and go for buildings** (a building within reach of their sight is bitten first), **until a troop kills an ant**: that troop is **marked for 10 s**, and every ant that sees it within 4 tiles swarms it for as long as the mark lasts. With several killers marked, each ant takes the **closest**, not the latest |
 | Lich | 7 | 360 | **40** scythe / 2.0 s, **3 tiles**, hits air; **20** within 2 tiles | A crowned skeleton in a rotted robe, the scythe over his shoulder until he swings it. The scythe sweeps a **140° arc** centred on the target (turned from the middle of the board toward its edge, like Laniakea's cleave), out to **3 tiles**, and hits everything in it, ground and air. The blade's edge bites hardest: a body whose near side is **within 2 tiles** of him takes **half**. **Every unit that dies while he stands, either side, gives him its soul** (its full HP is banked; buildings are not units). When he falls the souls fly out of him and stand up as **Raptor Skeletons, one per 10 HP banked**: up to **12** on a circle 2.4 tiles out, then the rest draw a **pentagram** inside it, its five points first and then down its lines, until **52** close the whole figure (the most he can let out). Several Liches each take every soul |
@@ -397,7 +431,8 @@ without redoing animation:
    *strictly closer* target appears (0.3 tile margin) while the unit is not
    mid-attack, it switches. Once its attack is winding down it finishes it.
 3. **Movement** — straight line at its own tile speed; if the river is in the
-   way it first walks to the nearest bridge lane before crossing.
+   way it first walks to the nearest bridge lane before crossing. It cannot
+   step into the river. A water troop swims a grid path through the water instead.
 4. **Attack** — once the edge-to-edge gap is inside its reach, it stops and
    attacks on a fixed cadence until the target dies or it retargets.
 

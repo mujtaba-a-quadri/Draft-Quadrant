@@ -138,6 +138,13 @@ func _physics_process(delta: float) -> void:
 		_escape()
 		return
 	if dir.length() > 0.001:
+		# wading through the jelly's flood slows him like any ground troop
+		# (DDUnit._wade: a burn runs out first, a stronger slow is kept)
+		if arena.terrain.active and arena.terrain.wading(position) and status != DDUnit.Status.BURN:
+			if status == DDUnit.Status.SLOW and slow_amount >= arena.WADE_SLOW:
+				slow_time = maxf(slow_time, arena.WADE_TIME)
+			else:
+				slow(arena.WADE_SLOW, arena.WADE_TIME)
 		var slowed: float = 1.0 - (slow_amount if status == DDUnit.Status.SLOW else 0.0)
 		position += dir.normalized() * speed_px * slowed * delta
 		if absf(dir.x) > 0.5:

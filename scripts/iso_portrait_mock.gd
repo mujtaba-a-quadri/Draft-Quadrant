@@ -264,9 +264,9 @@ class Face extends Node2D:
 			["ratbones", 13.7, 18.7, 0, 1.0, {}],
 			["wu", 9.9, 21.4, 0, -1.0, {}],
 			["obsidian", 7.4, 24.9, 0, 1.0, {"curled": true}],
-			["hawk", 8.3, 7.8, 1, 1.0, {"fly": true, "lead": true}],
-			["hawk", 7.5, 7.0, 1, 1.0, {"fly": true}],
-			["hawk", 9.1, 7.0, 1, 1.0, {"fly": true}],
+			["honeycreeper", 8.3, 7.8, 1, 1.0, {"fly": true, "lead": true}],
+			["honeycreeper", 7.5, 7.0, 1, 1.0, {"fly": true}],
+			["honeycreeper", 9.1, 7.0, 1, 1.0, {"fly": true}],
 		]
 		for e in u:
 			items.append({"unit": e, "row": float(e[2])})
@@ -400,7 +400,7 @@ class Face extends Node2D:
 				DDArt.troll(self, rad, f, 0.4, 0.7, ink)
 			"laniakea":
 				DDArt.laniakea(self, rad, f, 0.4, 0, ink)
-			"hawk":
+			"honeycreeper":
 				DDArt.bird(self, rad * (1.3 if bool(ex.get("lead", false)) else 1.0), f, 0.4, bool(ex.get("lead", false)), ink)
 			_:
 				DDArt.creature(self, kind, rad, f, 0.4, 0.0, false, ink, fly)

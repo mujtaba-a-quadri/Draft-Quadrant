@@ -36,5 +36,9 @@ func _draw() -> void:
 		DDArt.icon(self, kind, Vector2.ZERO, tile * 0.44, arena.clock)
 		return
 	var ydir := -1.0 if team == 0 else 1.0
-	for off in offs:
-		DDArt.icon(self, kind, Vector2(float(off[0]), float(off[1]) * ydir) * tile, tile * 0.44, arena.clock)
+	# a mixed swarm draws each body as its own kind (the Rodent Gang)
+	var kinds: Array = data.get("swarm_kinds", [])
+	for i in offs.size():
+		var off: Array = offs[i]
+		var bk: String = String(kinds[i]) if i < kinds.size() else kind
+		DDArt.icon(self, bk, Vector2(float(off[0]), float(off[1]) * ydir) * tile, tile * 0.44, arena.clock)

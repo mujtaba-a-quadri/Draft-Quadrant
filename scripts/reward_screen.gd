@@ -61,6 +61,9 @@ var deck_choices: Array = []
 var relic_hover := -1
 var raid_hover := false
 var steal_hover := -1
+## the raid card clicked and held (its border stays lit, Back becomes Confirm),
+## or -1; clicking it again lets it go
+var steal_pick := -1
 const PATH_W := 520.0
 const PATH_H := 500.0
 const PATH_TOP := 210.0
@@ -275,14 +278,19 @@ func _gui_input(event: InputEvent) -> void:
 				take_relic(ri)
 			elif raid_panel().has_point(event.position) and not deck_choices.is_empty():
 				phase = "steal"
+				steal_pick = -1
 				steal_hover = _steal_at(event.position)
 			return
 		if phase == "steal":
 			var si := _steal_at(event.position)
 			if si >= 0:
-				steal(si)
+				# hold it (or let it go); Confirm takes it
+				steal_pick = -1 if si == steal_pick else si
 			elif back_rect().has_point(event.position):
-				phase = "path"
+				if steal_pick >= 0:
+					steal(steal_pick)
+				else:
+					phase = "path"
 			return
 		if phase == "remove":
 			var d := _deck_at(event.position)
@@ -314,7 +322,13 @@ func _input(event: InputEvent) -> void:
 		return
 	if phase == "steal":
 		if event.keycode == KEY_ESCAPE or event.keycode == KEY_BACKSPACE:
-			phase = "path"
+			# let go of the held card first, then back to the two paths
+			if steal_pick >= 0:
+				steal_pick = -1
+			else:
+				phase = "path"
+		elif (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER) and steal_pick >= 0:
+			steal(steal_pick)
 		return
 	if phase == "remove":
 		if event.keycode == KEY_ESCAPE or event.keycode == KEY_BACKSPACE:
@@ -575,31 +589,65 @@ func _draw_paths(font: Font, vs: Vector2, a: float) -> void:
 		Color(0.8, 0.86, 0.88, a))
 
 
-## Phase "steal": their deck, each card once; click one to take it.
+## A side's colour from the arena (team_colors), lightened a little to read on
+## the dark backdrop; a fallback if there is no arena.
+func _side_color(team: int) -> Color:
+	if arena != null and is_instance_valid(arena) and "team_colors" in arena:
+		var cols: Array = arena.team_colors
+		if team < cols.size():
+			return (cols[team] as Color).lightened(0.15)
+	return Color(0.4, 0.6, 1.0) if team == 0 else Color(1.0, 0.4, 0.35)
+
+
+## Phase "steal": their deck, each card once. Click one to hold it (its border
+## stays lit, hovering others no longer moves the highlight, Back becomes
+## Confirm); click it again to let go, or another to hold that one instead.
+## The full face under the row follows the mouse, else shows the held card.
 func _draw_steal(font: Font, vs: Vector2, a: float) -> void:
 	_draw_ribbon(font, vs, a, "Raid their Deck", 110.0)
-	draw_string(font, Vector2(0, 204.0), "click a card to put it in your deck  ·  then choose a card reward",
-		HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.82, 0.74, a))
+	var held := steal_pick >= 0
+	var hint := "click a card to choose it  ·  then choose a card reward"
+	if held:
+		hint = "%s chosen  ·  Confirm to put it in your deck, or click it again to let go" % DDCard.pretty(
+			String(deck_choices[steal_pick]))
+	draw_string(font, Vector2(0, 204.0), hint, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.82, 0.74, a))
+	# hover in their colour, the held card in yours; both can show at once
+	var mine := _side_color(0)
+	var theirs := _side_color(1)
 	for i in deck_choices.size():
 		var r := steal_rect(i)
-		if i == steal_hover:
+		var is_held := i == steal_pick
+		var is_hover := i == steal_hover
+		if is_held or is_hover:
 			r = r.grow(6.0)
 		DDCardFace.draw(self, String(deck_choices[i]), r, a)
-		if i == steal_hover:
-			draw_rect(r.grow(3.0), Color(0.55, 0.95, 1.0, a), false, 4.0)
-	if steal_hover >= 0:
-		# the hovered one in full, under the row
+		if is_held:
+			draw_rect(r.grow(3.0), Color(mine.r, mine.g, mine.b, a), false, 5.0)
+		if is_hover:
+			# outside the held border when it is the same card, so both read
+			draw_rect(r.grow(9.0 if is_held else 3.0), Color(theirs.r, theirs.g, theirs.b, a), false, 4.0)
+	var shown: int = steal_hover if steal_hover >= 0 else steal_pick
+	if shown >= 0:
+		# the hovered (or held) one in full, under the row
 		var big := Vector2(240.0, 368.0)
 		var last_r := steal_rect(deck_choices.size() - 1)
 		var fr := Rect2(Vector2(vs.x * 0.5 - big.x * 0.5, last_r.end.y + 24.0), big)
 		if fr.end.y > back_rect().position.y - 12.0:
 			fr.position.y = back_rect().position.y - 12.0 - big.y
-		DDCardFace.draw_full(self, String(deck_choices[steal_hover]), fr, a)
+		DDCardFace.draw_full(self, String(deck_choices[shown]), fr, a)
+	# Back, or Confirm while a card is held
 	var br := back_rect()
-	draw_rect(br, Color(0.3, 0.32, 0.38, a) if not back_hover else Color(0.4, 0.43, 0.5, a), true)
+	var fill := Color(0.3, 0.32, 0.38)
+	if held:
+		fill = Color(0.86, 0.6, 0.18)
+	if back_hover:
+		fill = fill.lightened(0.15)
+		if held:
+			draw_rect(br.grow(5.0), Color(1.0, 0.85, 0.5, 0.5 * a), false, 4.0)
+	draw_rect(br, Color(fill.r, fill.g, fill.b, a), true)
 	draw_rect(br, Color(0.1, 0.1, 0.14, a), false, 3.0)
-	draw_string(font, Vector2(br.position.x, br.get_center().y + 9.0), "Back", HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 26,
-		Color(1, 1, 1, a))
+	draw_string(font, Vector2(br.position.x, br.get_center().y + 9.0), "Confirm" if held else "Back",
+		HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 26, Color(1, 1, 1, a))
 
 
 ## "Relic gained": the medallion, its name and what it does, across the top.

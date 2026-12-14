@@ -14,7 +14,7 @@ extends Node
 ## run is over; reach the boss (there is none yet) and it is won.
 ##
 ## The map scene (`run_map.gd`) shows the map and every room that is not a
-## fight (campfire, shop, ?, treasure, the end); a fight room changes to the
+## fight (campfire, shop, card reward, treasure, the end); a fight room changes to the
 ## arena, which reads it in `arena._apply_run()`, reports once when the match
 ## ends (`report()`), shows the card reward after a win, and goes back to the
 ## map. `--run=<seed>` straight into the arena (the dev scenarios) skips the
@@ -28,7 +28,7 @@ const COMMANDER_MAX := 250.0
 ## enough that every card you draft is a visible step up, but always with a way
 ## to take a tower. Every card not in it can be drafted (draft_pool).
 const STARTER_DECK := ["troll", "alchemist", "chicken", "snowman", "militia", "militia", "militia",
-	"archibald", "hawk", "firebolt"]
+	"archibald", "honeycreeper", "firebolt"]
 
 ## The elite pool: which boss an "elite" room can be, and its name. One is
 ## picked per room from the run seed (encounter).
@@ -43,7 +43,7 @@ const TIERS := [
 		# the first fights are on basics too, with the same blunt win condition, so
 		# the starter can win them
 		{"name": "Border Skirmish", "deck": ["militia", "militia", "militia", "archibald", "snowman", "firebolt", "hero", "troll"]},
-		{"name": "Goblin Scouts", "deck": ["militia", "militia", "archibald", "archibald", "hawk", "snowman", "firebolt", "chicken"]},
+		{"name": "Goblin Scouts", "deck": ["militia", "militia", "archibald", "archibald", "honeycreeper", "snowman", "firebolt", "chicken"]},
 	],
 	[
 		{"name": "Swamp Patrol", "deck": ["troll", "frog", "frog", "fu", "penny", "aphid", "snowball", "idol"]},
@@ -72,7 +72,21 @@ const REST_ROW := ROWS - 1
 const EARLY_ROWS := 3
 ## How often each room type is rolled where the floor is not fixed (Slay the
 ## Spire's own odds).
-const ROOM_WEIGHTS := {"monster": 53, "event": 22, "rest": 12, "elite": 8, "shop": 5}
+const ROOM_WEIGHTS := {"monster": 53, "draft": 22, "rest": 12, "elite": 8, "shop": 5}
+## Card reward rooms ("draft", where Slay the Spire has its ? rooms). Each is
+## one kind, picked per room from the run seed: "species" (a tribe), "cost" or
+## "type" (troop / building / spell). The room offers DRAFT_OPTIONS of that kind
+## as tall panels; the one picked deals DRAFT_CARDS different cards of it from
+## the draft pool: take one or skip. A room's kind shows on the map only once it
+## is DRAFT_SIGHT steps or fewer ahead of you (and stays shown after).
+const DRAFT_KINDS := ["species", "cost", "type"]
+const DRAFT_TYPES := ["troop", "building", "spell"]
+const DRAFT_OPTIONS := 3
+const DRAFT_CARDS := 3
+const DRAFT_SIGHT := 3
+## an option is only offered with at least this many cards behind it (relaxed
+## to 1 when too few options qualify)
+const DRAFT_MIN := 3
 ## Room types that never follow themselves along a path.
 const NO_REPEAT := ["elite", "rest", "shop"]
 
@@ -103,9 +117,19 @@ var room_done := true
 var floor_index := 0
 ## your commander for the whole run
 var ability := "tentacle"
-## the run's start is two picks: your commander, then one relic
+## the run's start is two picks: your commander, then a blessing (two offered
+## out of BLESSINGS, Slay the Spire's Neow); `picking` stays true until the
+## blessing is settled (finish_blessing)
 var picking := false
 var picked_commander := false
+## The blessings a run can open with: a card reward (1 of 3, or skip), a random
+## relic, 2 random cards upgraded, 1 card of your choice upgraded, or 2 random
+## cards from the draft pool added. Two are offered, seeded by the run.
+const BLESSINGS := ["card_reward", "relic", "upgrade2", "upgrade1", "cards2"]
+const BLESSING_OFFER := 2
+## the one chosen ("" until then), and what it gave (relic ids or card kinds)
+var blessing := ""
+var blessing_got: Array = []
 ## Puissance and Armor every fight of the run starts with (relics will raise
 ## these); the arena copies them in and builds on them for that fight only.
 var puissance := 0.0
@@ -136,6 +160,11 @@ var stolen := ""
 ## collection), "run" (a fresh run), or "" (launched straight into the arena:
 ## the old default, a run unless --match / a dev flag says otherwise).
 var menu_choice := ""
+## The draft room's option you picked ("" until you do): a tribe, a cost as a
+## string, or a card type.
+var draft_pick := ""
+## Draft rooms whose kind you have seen (Vector2i(x, y) -> true): they stay shown.
+var seen: Dictionary = {}
 
 
 func start(p_seed: int = -1) -> void:
@@ -170,9 +199,14 @@ func start(p_seed: int = -1) -> void:
 	relics = []
 	_give_starter()
 	picking = true
+	blessing = ""
+	blessing_got = []
 	_gen_map()
 	pos = Vector2i(-1, -1)
 	path = []
+	draft_pick = ""
+	seen = {}
+	_reveal()
 	room_done = true
 	floor_index = 0
 	last = {}
@@ -206,18 +240,90 @@ func _give_starter() -> void:
 		relics.insert(0, own)
 
 
-## The relics on offer at the start: every one but the commanders' own.
-func start_relic_choices() -> Array:
-	return RELIC_DB.award_pool()
+## The two blessings on offer, the same pair every time for this run.
+func blessing_options() -> Array:
+	var all: Array = BLESSINGS.duplicate()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("bless:%d" % run_seed)
+	_shuffle(all, rng)
+	return all.slice(0, BLESSING_OFFER)
 
 
-## The starting relic: after it the run is on the map.
-func choose_relic(id: String) -> void:
-	if not start_relic_choices().has(id) or relics.has(id):
+## Take a blessing. The random ones apply at once (see blessing_got); the card
+## reward and the single upgrade wait for bless_take / bless_upgrade / bless_skip.
+func choose_blessing(id: String) -> bool:
+	if not picking or not picked_commander or blessing != "" or not blessing_options().has(id):
+		return false
+	blessing = id
+	blessing_got = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("blessgot:%d:%s" % [run_seed, id])
+	match id:
+		"relic":
+			_award_relic("blessing")
+			if last.has("relic"):
+				blessing_got = [String(last["relic"])]
+			last = {}
+		"upgrade2":
+			var idx: Array = []
+			for i in deck.size():
+				if can_upgrade(i):
+					idx.append(i)
+			_shuffle(idx, rng)
+			for i in idx.slice(0, 2):
+				deck_up[int(i)] = true
+				blessing_got.append(String(deck[int(i)]))
+		"cards2":
+			var pool: Array = draft_pool()
+			_shuffle(pool, rng)
+			for k in pool.slice(0, 2):
+				deck.append(k)
+				deck_up.append(false)
+				blessing_got.append(String(k))
+	print("[run] blessing %s: %s" % [id, str(blessing_got)])
+	return true
+
+
+## The "card reward" blessing's three cards.
+func blessing_cards() -> Array:
+	var pool: Array = draft_pool()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("blesscards:%d" % run_seed)
+	_shuffle(pool, rng)
+	return pool.slice(0, mini(REWARD_CHOICES, pool.size()))
+
+
+func bless_take(kind: String) -> bool:
+	if blessing != "card_reward" or not picking or not blessing_cards().has(kind):
+		return false
+	deck.append(kind)
+	deck_up.append(false)
+	blessing_got = [kind]
+	finish_blessing()
+	return true
+
+
+func bless_upgrade(i: int) -> bool:
+	if blessing != "upgrade1" or not picking or not can_upgrade(i):
+		return false
+	deck_up[i] = true
+	blessing_got = [String(deck[i])]
+	finish_blessing()
+	return true
+
+
+## Leave the card reward or the single upgrade with nothing.
+func bless_skip() -> void:
+	if blessing == "card_reward" or blessing == "upgrade1":
+		finish_blessing()
+
+
+## The blessing is settled: the run is on the map.
+func finish_blessing() -> void:
+	if blessing == "":
 		return
-	relics.append(id)
 	picking = false
-	print("[run] commander %s, relics %s" % [ability, str(relics)])
+	print("[run] commander %s, relics %s, deck %d" % [ability, str(relics), deck.size()])
 
 
 ## Straight into the arena with --run (the dev scenarios): no picks, and the
@@ -271,6 +377,7 @@ func _gen_map() -> void:
 				nxt.sort()
 			x = nx2
 	_type_rooms(rng)
+	_assign_drafts()
 
 
 func _has_edge(y: int, from_x: int, to_x: int) -> bool:
@@ -396,6 +503,8 @@ func enter(x: int) -> String:
 		room_done = true
 	elif t == "treasure":
 		_award_relic("treasure")
+	draft_pick = ""
+	_reveal()
 	print("[run] floor %d: %s" % [pos.y + 1, t])
 	return t
 
@@ -424,6 +533,167 @@ func rest_upgrade(i: int) -> void:
 	deck_up[i] = true
 	room_done = true
 	print("[run] upgraded %s+" % String(deck[i]))
+
+
+# ------------------------------------------------------------ card rewards
+
+## Every draft room gets its kind from its own hashed seed, so the map's
+## layout and room types (the map rng) are the same as before draft rooms.
+func _assign_drafts() -> void:
+	for y in ROWS:
+		for x in map[y]:
+			var room: Dictionary = map[y][x]
+			if String(room["type"]) != "draft":
+				continue
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash("draft:%d:%d:%d" % [run_seed, y, int(x)])
+			room["draft"] = String(DRAFT_KINDS[rng.randi_range(0, DRAFT_KINDS.size() - 1)])
+
+
+## The kind of the draft room at (y, x), or "" if it is not one.
+func draft_kind_at(y: int, x: int) -> String:
+	if y < 0 or y >= ROWS or not (map[y] as Dictionary).has(x):
+		return ""
+	return String(map[y][x].get("draft", ""))
+
+
+func draft_kind() -> String:
+	return draft_kind_at(pos.y, pos.x)
+
+
+## Is the kind of the draft room at (y, x) shown on the map? Within
+## DRAFT_SIGHT steps, once seen, on your floor or behind you, or anywhere with
+## a `reveal_drafts` relic (the Cartographer's Spyglass).
+func draft_known(y: int, x: int) -> bool:
+	if y <= pos.y or seen.has(Vector2i(x, y)) or steps_to(y, x) <= DRAFT_SIGHT:
+		return true
+	for id in relics:
+		if RELIC_DB.get_relic(String(id)).get("reveal_drafts", false):
+			return true
+	return false
+
+
+## How many rooms you would walk to reach (y, x) from where you stand (1 for a
+## room you can step into next), or 999 if no path leads there.
+func steps_to(y: int, x: int) -> int:
+	if y <= pos.y:
+		return 0 if Vector2i(x, y) == pos else 999
+	var front: Array = []
+	if pos.y < 0:
+		front = (map[0] as Dictionary).keys()
+	else:
+		front = (map[pos.y][pos.x]["next"] as Array).duplicate()
+	var row := pos.y + 1
+	while row < y:
+		var nxt: Array = []
+		for fx in front:
+			for nx in map[row][fx]["next"]:
+				if not nxt.has(nx):
+					nxt.append(nx)
+		front = nxt
+		row += 1
+	return y - pos.y if front.has(x) else 999
+
+
+## Note every draft room now in sight, so it stays shown once you walk past.
+func _reveal() -> void:
+	for y in range(maxi(0, pos.y), mini(ROWS, pos.y + 1 + DRAFT_SIGHT)):
+		for x in map[y]:
+			if String(map[y][x]["type"]) == "draft" and steps_to(y, int(x)) <= DRAFT_SIGHT:
+				seen[Vector2i(int(x), y)] = true
+
+
+## The cards of the draft pool that fit option `opt` of draft kind `kind`.
+func draft_cards_for(kind: String, opt: String) -> Array:
+	var out: Array = []
+	for k in draft_pool():
+		var c := DDCard.get_card(String(k))
+		match kind:
+			"species":
+				if String(c.get("tribe", "")) == opt:
+					out.append(k)
+			"cost":
+				if str(DDCard.cost(String(k))) == opt:
+					out.append(k)
+			"type":
+				if String(c.get("type", "")) == opt:
+					out.append(k)
+	return out
+
+
+## The options of the draft room you are in: DRAFT_OPTIONS tribes, costs (as
+## strings, low to high) or the card types, the same ones every time asked.
+func draft_options() -> Array:
+	var kind := draft_kind()
+	if kind == "" or room_done:
+		return []
+	var all: Array = []
+	match kind:
+		"species":
+			all = DDCard.TRIBES.duplicate()
+		"cost":
+			for k in draft_pool():
+				var cs := str(DDCard.cost(String(k)))
+				if not all.has(cs):
+					all.append(cs)
+		"type":
+			all = DRAFT_TYPES.duplicate()
+	var good: Array = all.filter(func(o): return draft_cards_for(kind, String(o)).size() >= DRAFT_MIN)
+	if good.size() < DRAFT_OPTIONS:
+		good = all.filter(func(o): return not draft_cards_for(kind, String(o)).is_empty())
+	if kind == "type":
+		return good
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("draftopt:%d:%d:%d" % [run_seed, pos.y, pos.x])
+	_shuffle(good, rng)
+	var out := good.slice(0, mini(DRAFT_OPTIONS, good.size()))
+	if kind == "cost":
+		out.sort_custom(func(a, b): return int(a) < int(b))
+	return out
+
+
+## Pick one of the draft room's options; its cards come next.
+func draft_choose(opt: String) -> bool:
+	if draft_pick != "" or not draft_options().has(opt):
+		return false
+	draft_pick = opt
+	return true
+
+
+## The cards offered for the option picked: DRAFT_CARDS different ones.
+func draft_cards() -> Array:
+	if draft_pick == "":
+		return []
+	var pool := draft_cards_for(draft_kind(), draft_pick)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("draftcards:%d:%d:%d:%s" % [run_seed, pos.y, pos.x, draft_pick])
+	_shuffle(pool, rng)
+	return pool.slice(0, mini(DRAFT_CARDS, pool.size()))
+
+
+func draft_take(kind: String) -> bool:
+	if room_type() != "draft" or room_done or not draft_cards().has(kind):
+		return false
+	deck.append(kind)
+	deck_up.append(false)
+	room_done = true
+	print("[run] drafted %s (%s %s)" % [kind, draft_kind(), draft_pick])
+	return true
+
+
+## Skip the draft room, before or after picking an option.
+func draft_skip() -> void:
+	if room_type() != "draft" or room_done:
+		return
+	room_done = true
+
+
+func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(a.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = a[i]
+		a[i] = a[j]
+		a[j] = tmp
 
 
 # ---------------------------------------------------------------- encounters

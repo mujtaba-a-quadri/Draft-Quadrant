@@ -555,8 +555,8 @@ const GRASS_A := Color(0.149, 0.42, 0.58, 1.0)
 const GRASS_B := Color(0.33, 0.46, 0.24)
 var BAND_A := GRASS_A.darkened(TEAM_INK_DARKEN-0.2)
 var BAND_B := GRASS_B.darkened(TEAM_INK_DARKEN-0.2)
-const WATER := Color(0.678, 0.332, 0.139, 1.0)
-const WATER_HI := Color(0.176, 0.007, 0.001, 1.0)
+const WATER := Color(0.0, 0.365, 0.789, 1.0)
+const WATER_HI := Color(0.046, 0.894, 0.932, 1.0)
 const WOOD := Color(0.62, 0.45, 0.3)
 const Left_Color := Color(0.306, 0.517, 0.151, 1.0)
 const Right_Color := Color(0.168, 0.578, 0.523, 1.0)
@@ -1054,9 +1054,13 @@ func _build_board_state() -> void:
 	units.clear()
 	roster_ver += 1
 	my_side_towers.clear()
+	_set_terrain(_terrain_styles())
+	# the jelly's side towers stand a tile further in (terrain.gd)
+	var c1: Array = TERRAIN.side_tower_cols(String(terrain.style[1]))
+	var c0: Array = TERRAIN.side_tower_cols(String(terrain.style[0]))
 	for t in [
-		[1, 9.0, 3.0, true], [1, 5.0, 6.0, false], [1, 13.0, 6.0, false],
-		[0, 9.0, 27.0, true], [0, 5.0, 24.0, false], [0, 13.0, 24.0, false],
+		[1, 9.0, 3.0, true], [1, c1[0], 6.0, false], [1, c1[1], 6.0, false],
+		[0, 9.0, 27.0, true], [0, c0[0], 24.0, false], [0, c0[1], 24.0, false],
 	]:
 		var tw := DDTower.new()
 		tw.setup(int(t[0]), self, bool(t[3]))
@@ -1962,10 +1966,13 @@ func separate_units() -> void:
 	pos.resize(n)
 	var rad := PackedFloat64Array()
 	rad.resize(n)
-	# bit 1: takes part, 2: stationary, 4: frog in mid-leap, 8: flying
+	# bit 1: takes part, 2: stationary, 4: frog in mid-leap, 8: flying,
+	# 16: a water troop, 32: a ground troop up on a bridge or a pier (a water
+	# troop passes under it), 64: a water troop on the move in a channel
 	var flag := PackedByteArray()
 	flag.resize(n)
 	var max_r := 0.0
+	var wet: bool = terrain.active
 	for i in n:
 		var u = units[i]
 		if not is_instance_valid(u) or u.dead:
@@ -1977,6 +1984,13 @@ func separate_units() -> void:
 			fl |= 4
 		if bool(u.get("flying")):
 			fl |= 8
+		elif wet:
+			if u.get("swimmer") == true:
+				fl |= 16
+				if u.get("moved_this_frame") == true and terrain.in_channel(u.position):
+					fl |= 64
+			elif on_bridge_deck(u.position) or terrain.on_pier(u.position):
+				fl |= 32
 		flag[i] = fl
 		pos[i] = u.position
 		rad[i] = float(u.get_radius_t())
@@ -2008,6 +2022,19 @@ func separate_units() -> void:
 				continue
 			var overlap := (need - dist) * 0.5
 			var dir := d / dist
+			if wet and ((fa | fb) & 16) != 0 and (fa & 16) != (fb & 16):
+				# a water troop and a ground troop
+				if ((fa | fb) & 32) != 0:
+					# one under a bridge or pier, one on it: no contact
+					continue
+				var sw_i: bool = fa & 16 != 0
+				var g: int = j if sw_i else i
+				if ((fa if sw_i else fb) & 64) != 0 and (fa | fb) & 2 == 0 and terrain.in_channel(pos[g]):
+					# swimming up a channel: the ground troop in it is shoved
+					# sideways out of it, the swimmer keeps going
+					pos[g] = _shove_off_channel(pos[g], overlap * 2.0)
+					moved[g] = 1
+					continue
 			if fb & 2 != 0:
 				pos[i] = pa - dir * overlap * 2.0
 				moved[i] = 1
@@ -2022,6 +2049,18 @@ func separate_units() -> void:
 	for i in n:
 		if moved[i] == 1:
 			units[i].position = pos[i]
+
+## A ground troop in a channel, moved `px` sideways toward the nearer bank (the
+## outer bank, toward the board's edge, when it stands on the middle line).
+func _shove_off_channel(p: Vector2, px: float) -> Vector2:
+	var mid: float = terrain.channel_mid(p)
+	if mid < 0.0:
+		return p
+	var off: float = col_f(p) - mid
+	var s: float = signf(off) if absf(off) > 0.05 else terrain.channel_out(mid)
+	var side: Vector2 = (tile_center(mid + s, 1.0) - tile_center(mid, 1.0)).normalized()
+	return p + side * maxf(px, 1.0)
+
 
 func controlled(team: int, t: Vector2i) -> bool:
 	if not valid_tile(t):
@@ -2079,6 +2118,77 @@ func is_water(t: Vector2i) -> bool:
 		if float(t.x) >= float(b[0]) - float(b[1]) - 0.001 and float(t.x) + 1.0 <= float(b[0]) + float(b[1]) + 0.001:
 			return false
 	return true
+
+
+# -------------------------------------------------------------------- terrain
+
+## The water on each half (scripts/terrain.gd): the Celestial Jelly's half is
+## flooded, every other commander's has a channel down each flank. Ground
+## troops wade the flood slowed; water troops (`swims`) keep to the water.
+const TERRAIN := preload("res://scripts/terrain.gd")
+## Wading: the Slow a ground troop gets while in flood water, refreshed each
+## tick it stays in (so it lasts WADE_TIME after it steps out).
+const WADE_SLOW := 0.4
+const WADE_TIME := 0.25
+var terrain = TERRAIN.new()
+## true once an elite has taken the enemy side (its half goes plain)
+var _elite_terrain := false
+
+
+## Each half's style from its commander: the jelly floods its half. Plain all
+## over with `--terrain=plain` (the old board, for A/B runs).
+func _terrain_styles() -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a == "--terrain=plain":
+			return [TERRAIN.PLAIN, TERRAIN.PLAIN]
+	var out: Array = []
+	for team in 2:
+		out.append(TERRAIN.FLOOD if String(ability[team]) == "tentacle" else TERRAIN.CHANNEL)
+	if _elite_terrain:
+		out[1] = TERRAIN.PLAIN
+	return out
+
+
+func _set_terrain(styles: Array) -> void:
+	terrain = TERRAIN.new()
+	terrain.setup(self, styles)
+
+
+## The commanders changed after the board was built (the bot sim, a scenario):
+## restyle both halves and walk the side towers to their spots for it.
+func apply_terrain() -> void:
+	_set_terrain(_terrain_styles())
+	for tw in towers:
+		if not is_instance_valid(tw) or not (tw is DDTower) or bool(tw.crown):
+			continue
+		var team := int(tw.team)
+		var cols: Array = TERRAIN.side_tower_cols(String(terrain.style[team]))
+		var left: bool = col_f(tw.position) < float(GRID_W) * 0.5
+		tw.position = tile_center(float(cols[0] if left else cols[1]), 6.0 if team == 1 else 24.0)
+	queue_redraw()
+
+
+## Whether a body of this card is a water troop on this board (no water, no
+## difference: it walks like anyone).
+func swims(kind: String) -> bool:
+	return terrain.active and bool(DDCard.get_card(kind).get("swims", false))
+
+
+## The nearest enemy tower a water troop can get within `reach` of through the
+## water; the nearest one of all if none can be (it waits at the closest shore).
+func swim_tower(team: int, pos: Vector2, r: float, reach: float) -> Node:
+	var best: Node = null
+	var best_d := INF
+	for t in towers:
+		if not is_instance_valid(t) or t.dead or int(t.team) == team:
+			continue
+		if terrain.swim_gap(t.position, float(t.get_radius_t()), r) > reach + 0.1:
+			continue
+		var d := pos.distance_squared_to(t.position)
+		if d < best_d:
+			best_d = d
+			best = t
+	return best if best != null else nearest_enemy_tower(team, pos)
 
 
 ## The lane pocket: once a side tower falls, the team that took it may place in
@@ -2980,6 +3090,9 @@ func can_deploy(team: int, kind: String, world: Vector2) -> bool:
 		return true
 	if is_water(t):
 		return false
+	# a water troop goes in the water (a channel or the jelly's flood)
+	if swims(kind) and not terrain.swim_tiles.has(t):
+		return false
 	# a building may not hang over the water either
 	var card_fp: Array = DDCard.get_card(kind).get("footprint", [1, 1])
 	if int(card_fp[0]) * int(card_fp[1]) > 1:
@@ -3208,10 +3321,12 @@ func spawn_troop(kind: String, team: int, world: Vector2, single: bool = false) 
 	var pack: Dictionary = {}
 	if data.has("pack"):
 		pack = {"members": []}
+	# swarm_kinds: a mixed formation (the Rodent Gang), each body its own card
+	var body_kinds: Array = data.get("swarm_kinds", [])
 	for i in offsets.size():
 		var off: Array = offsets[i]
 		var b := DDUnit.new()
-		b.setup(kind, team, self)
+		b.setup(String(body_kinds[i]) if i < body_kinds.size() else kind, team, self)
 		if data.has("pack"):
 			b.pack = pack
 			(pack["members"] as Array).append(b)
@@ -3331,6 +3446,10 @@ func start_spider_encounter() -> void:
 func _start_elite_clock() -> void:
 	elite_fight = true
 	setup_clock(ELITE_SINGLE)
+	# the boss's half has no water of its own (the spider's ooze and the
+	# kraken's arms are laid out on dry ground)
+	_elite_terrain = true
+	apply_terrain()
 
 
 ## The second elite encounter (Tab, then K): the same swap, but what takes the

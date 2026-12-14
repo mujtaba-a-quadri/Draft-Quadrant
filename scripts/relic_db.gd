@@ -22,6 +22,8 @@ extends RefCounted
 ##   hand_bonus                     arena.hand_cap(): the hand holds N more cards
 ##   king_mult                      tower.gd: the king tower's shots hit this much harder
 ##   fuel                           run_state.gd / reward_screen.gd: Fuel for the Fire
+##   reveal_drafts                  run_state.draft_known(): every Card Reward room on
+##                                  the map shows its kind
 ## `starter` relics belong to a commander and are never awarded; `placeholder`
 ## ones do nothing yet.
 
@@ -70,6 +72,11 @@ const RELICS := {
 		"name": "Bottomless Satchel",
 		"text": "Your hand holds 1 more card.",
 		"hand_bonus": 1,
+	},
+	"spyglass": {
+		"name": "Cartographer's Spyglass",
+		"text": "Every Card Reward room on the map shows its kind, however far away.",
+		"reveal_drafts": true,
 	},
 	# the commanders' own, one each, from the start of a run
 	"fuel": {

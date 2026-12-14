@@ -495,6 +495,49 @@ const CARDS := {
 		"swarm_offsets": [[0.6, 0.6], [0.6, -0.6], [-0.6, 0.6], [-0.6, -0.6]],
 		"accent": Color(0.86, 0.68, 0.42),
 	},
+	"rodents": {
+		"name": "Rodent Gang",
+		"cost": 1,
+		"type": "troop",
+		"tribe": "Beast",
+		"blurb": "A brown rat out front and two grey mice behind it. Small, quick and bitey. Playing them draws a card.",
+		# the card's own numbers are the rat's (the lead body); the mice are the
+		# "mouse" token. Tower arrows hit for 12: a mouse dies to one, the rat
+		# to two (1.5x the mouse's HP and damage).
+		"hp": 18.0, "dmg": 6.0, "speed": 1.5, "reach": 0.35, "interval": 0.8,
+		"radius": 0.34, "splash": 0.0, "aggro": 5.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"draws": 1,
+		# a triangle like the Honeycreeper Flock's: x is forward, so the rat leads
+		# (and soaks the tower arrows) and a mouse trails either side of it.
+		# swarm_kinds: which card each body of swarm_offsets is (arena.spawn_troop)
+		"swarm_offsets": [[0.5, 0.0], [-0.45, -0.5], [-0.45, 0.5]],
+		"swarm_kinds": ["rat", "mouse", "mouse"],
+		"accent": Color(0.62, 0.5, 0.4),
+	},
+	# the Rodent Gang's bodies: tokens, never dealt
+	"rat": {
+		"name": "Rat",
+		"cost": 0,
+		"type": "troop",
+		"tribe": "Beast",
+		"blurb": "The Rodent Gang's leader: a brown rat with a long bare tail.",
+		"hp": 18.0, "dmg": 6.0, "speed": 1.5, "reach": 0.35, "interval": 0.8,
+		"radius": 0.34, "splash": 0.0, "aggro": 5.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"accent": Color(0.62, 0.5, 0.4),
+	},
+	"mouse": {
+		"name": "Mouse",
+		"cost": 0,
+		"type": "troop",
+		"tribe": "Beast",
+		"blurb": "One of the Rodent Gang: a small grey mouse with big ears.",
+		"hp": 12.0, "dmg": 4.0, "speed": 1.5, "reach": 0.35, "interval": 0.8,
+		"radius": 0.27, "splash": 0.0, "aggro": 5.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"accent": Color(0.66, 0.66, 0.7),
+	},
 	"anthill": {
 		"name": "Ant Hill",
 		"cost": 3,
@@ -624,6 +667,8 @@ const CARDS := {
 		# the snap's kick: tiles pushed straight back from the target, over time
 		# seconds; cut short at the river, a building or the board's edge
 		"recoil": {"tiles": 1.4, "time": 0.22, "shot_speed": 620.0},
+		# a water troop: keeps to the river, the channels and the jelly's flood
+		"swims": true,
 		"accent": Color(0.95, 0.42, 0.36),
 	},
 	"lizard": {
@@ -735,7 +780,7 @@ const CARDS := {
 		"swarm_offsets": [[-0.8, -0.9], [0.8, -0.9], [-1.2, 0.1], [1.2, 0.1], [-0.8, 1.1], [0.8, 1.1]],
 		"accent": Color(0.55, 0.72, 0.42),
 	},
-	"hawk": {
+	"honeycreeper": {
 		"name": "Honeycreeper Flock",
 		"cost": 2,
 		"type": "troop",
@@ -763,6 +808,30 @@ const CARDS := {
 		"hits_air": true,
 		"giant": true,
 		"accent": Color(0.9, 0.45, 0.3),
+	},
+	"drake": {
+		"name": "Azure Drake",
+		"cost": 5,
+		"type": "troop",
+		"tribe": "Dragon",
+		"blurb": "A small blue fire-breather. It flies fast for the towers; when a troop comes near it hovers, spits a blue fireball, then folds its wings and dives. Landing on a ground troop hits twice as hard, and then it stays down for good: it walks, claws, and spits one fireball at each new target.",
+		# dmg / reach / interval: the claws, once grounded. speed: in the air
+		"hp": 260.0, "dmg": 24.0, "speed": 2.0, "reach": 0.6, "interval": 1.1,
+		"radius": 0.6, "splash": 0.0, "aggro": 5.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"flying_unit": true,
+		"hits_air": true,
+		# unit._tick_drake. hover: s on the spot before the dive; fire_at: when in
+		# the hover the fireball goes; fire_dmg: the fireball (scaled with an
+		# upgraded dmg); fire_range: tiles it shoots from (towers, and a grounded
+		# drake's new targets); fire_every: s between shots at a tower while
+		# flying; dive_mult: speed in the dive; contact: gap that counts as a hit;
+		# land_mult: the landing's hit, x dmg; land_time: s coming down; walk: its
+		# speed once grounded; ground_hits_air: may it claw flyers once down
+		"drake": {"hover": 1.0, "fire_at": 0.35, "fire_dmg": 20.0, "fire_speed": 560.0, "fire_range": 4.5,
+			"fire_every": 1.6, "dive_mult": 1.8, "contact": 0.15, "land_mult": 2.0, "land_time": 0.4,
+			"walk": 1.0, "ground_hits_air": false},
+		"accent": Color(0.3, 0.52, 0.9),
 	},
 	"laniakea": {
 		"name": "Laniakea",
@@ -846,8 +915,9 @@ const CARDS := {
 		"buildings_only": false,
 		"hits_air": false,
 		"shoots": "cannonball",
-		# arc: the ball's peak, in tiles over the straight line
-		"payload": {"arc": 2.0},
+		# arc: the ball's peak, in tiles over the straight line; flight: seconds
+		# in the air at any range (overrides recoil.shot_speed)
+		"payload": {"arc": 2.0, "flight": 1.2},
 		# no seek: the ball lands where the target was when he fired
 		"recoil": {"tiles": 1.0, "time": 0.25, "shot_speed": 330.0, "seek": false},
 		"accent": Color(0.5, 0.72, 0.32),
@@ -866,6 +936,7 @@ const CARDS := {
 		# out of reach), then knocks `knock` tiles over `knock_time` s, stuns
 		# `stun` s and burns `burn`; `interval` is the recovery after it
 		"punch": {"charge": 1.5, "knock": 2.0, "knock_time": 0.3, "stun": 1.0, "burn": 10.0},
+		"swims": true,
 		"accent": Color(0.3, 0.75, 0.7),
 	},
 	"troll": {
@@ -1146,7 +1217,7 @@ static func upgraded(kind: String) -> Dictionary:
 static func has_own_upgrade(kind: String) -> bool:
 	return get_card(kind).has("upgrade")
 
-const ORDER := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon", "chicken", "fu", "hawk", "zombie", "hedgehog", "lizard", "warren", "penny", "aphid", "ovomachine", "snowball", "laniakea", "femme", "troll", "obsidian", "wu", "neko", "gilgamesh", "frog", "phalanx", "wolves", "meerkats", "anthill", "goatrider", "valkyrie", "mantis", "elf", "archibald", "militia", "ballista", "brawler", "lich", "shrimp", "ammit", "beetle", "culverin", "mantisshrimp", "moose", "dominion_puissance", "dominion_armor"]
+const ORDER := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon", "chicken", "fu", "honeycreeper", "zombie", "hedgehog", "lizard", "warren", "penny", "aphid", "ovomachine", "snowball", "laniakea", "femme", "troll", "obsidian", "wu", "neko", "gilgamesh", "frog", "phalanx", "wolves", "meerkats", "anthill", "goatrider", "valkyrie", "mantis", "elf", "archibald", "militia", "ballista", "brawler", "lich", "shrimp", "ammit", "beetle", "culverin", "mantisshrimp", "moose", "rodents", "drake", "dominion_puissance", "dominion_armor"]
 
 
 ## The pool a run's card reward draws from: ORDER less `exclude` (the run passes
@@ -1194,7 +1265,7 @@ static func is_spell(kind: String) -> bool:
 
 ## Names for the narrow in-hand cards. The full faces keep the long names.
 const SHORT := {
-	"hawk": "Honeycreepers",
+	"honeycreeper": "Honeycreepers",
 	"dragon": "Dragon",
 	"chicken": "Hot Chicken",
 	"alchemist": "Alchemist",
@@ -1216,7 +1287,7 @@ const SHORT := {
 
 ## Second tier, used when even the short name cannot fit the header.
 const TINY := {
-	"hawk": "Creepers",
+	"honeycreeper": "Creepers",
 	"lizard": "Lizards",
 	"chicken": "Chicken",
 	"fu": "Boomer",

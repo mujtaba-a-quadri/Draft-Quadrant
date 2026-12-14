@@ -3,7 +3,7 @@ extends Node2D
 ## Renders Trading-Card-Game style mockups of the cards into debug/cards/.
 ## Run:  godot --path . res://scenes/card_mock.tscn
 
-var KINDS := ["lizard", "warren", "dragon", "chicken", "fireball", "hawk", "hedgehog", "fu"]
+var KINDS := ["lizard", "warren", "dragon", "chicken", "fireball", "honeycreeper", "hedgehog", "fu"]
 
 
 func _ready() -> void:
@@ -37,7 +37,7 @@ class CardFace extends Node2D:
 	const OUT := Color(0.13, 0.12, 0.16)
 	const ATTACK_NAMES := {
 		"dragon": "Claw", "chicken": "Burst", "fu": "Boomerang Throw",
-		"slate": "Jawbreaker", "hawk": "Dive", "hedgehog": "Quills",
+		"slate": "Jawbreaker", "honeycreeper": "Dive", "hedgehog": "Quills",
 		"hero": "Sword", "alchemist": "Splash Potion", "zombie": "Claw",
 		"snowman": "—", "idol": "Taunt",
 		"fireball": "Fireball", "firebolt": "Firebolt",
@@ -113,7 +113,7 @@ class CardFace extends Node2D:
 		draw_set_transform(Vector2(box.get_center().x, box.position.y + box.size.y - 150.0), 0.0, Vector2.ONE)
 		if kind == "dragon":
 			DDArt.dragon(self, 185.0, 1.0, 0.0, false)
-		elif kind == "hawk":
+		elif kind == "honeycreeper":
 			DDArt.bird(self, 150.0, 1.0, 0.0, true)
 		elif kind == "fireball" or kind == "firebolt":
 			DDArt.creature(self, kind, 118.0, 1.0, 0.0)

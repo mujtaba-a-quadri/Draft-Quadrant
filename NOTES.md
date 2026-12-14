@@ -140,7 +140,16 @@ extraction candidate.**
    `--scenario=antaggro`),
    `chicken` + `kamikaze` (Hot Chicken,
    two phases), `spread` (Primal Aphid), `dodge` (Penny), `summon` (warren),
-   `death_aoe` (snowman), `arrive_lock` (seconds a card swapped into the hand by
+   `death_aoe` (snowman), `drake` (Azure Drake: `unit._tick_drake` owns its
+   targeting in every phase, `drake_phase` FLY / HOVER / DIVE / LAND / GROUND;
+   `_drake_prey` (nearest enemy troop in aggro, air too), `_drake_fire` (a homing
+   "drakefire" projectile, damage scaled with an upgraded dmg), `_drake_land`
+   (2x hit, `flying` false, `roster_ver += 1`, `hits_air` from
+   `ground_hits_air`); `drake_tuck` / `breath_t` and the LAND lift are picture
+   only, `DDArt.drake`; `tests/test_drake.gd`), `swarm_kinds` (a mixed formation: one card kind per
+   `swarm_offsets` slot, read by `arena.spawn_troop`, the card art and the deploy
+   preview; the card face shows each kind's HP, "18+12 ×2". The Rodent Gang:
+   tokens `rat` / `mouse`, not in `ORDER`; `tests/test_rodents.gd`), `arrive_lock` (seconds a card swapped into the hand by
    `becomes` / `gives` cannot be played: both whelps, 3 s; `arena.card_lock` by
    id in physics frames, enforced in `deploy()` and `try_deploy_at()`, skipped
    by both bots, drawn by `DDHandCard._draw_lock`; `--scenario=lockbridge`), a **moving building** (the Ballista: `type` "building"
@@ -175,7 +184,7 @@ card cycles back as the same id, and a `becomes` / `gives` card (Pen, either
 whelp) is a new id. `--scenario=cardcycle` checks the Penny / Pen / whelp hand
 and deck, the draft pool and Esc pause. Anything that rewrites a hand or deck wholesale gets fresh ids from
 `_sync_ids()`; code that moves single cards must move the id with the kind.
-`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 48).
+`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 50).
 Opening hand `OPENING_HAND` 3, `HAND_MAX` 6 (per team `arena.hand_cap(team)`:
 plus every relic's `hand_bonus`, the Bottomless Satchel's 1; the hand panel pools
 `HAND_MAX + 6` card nodes). Draws every `DRAW_INTERVAL` 12 s, and every gold spent
@@ -356,12 +365,8 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
 * **Card types (`tribe`) are only words on the label so far.** Human, Elf,
   Reptile (birds too), Divine, Ember (a body of fire or lava; none yet),
   Goblin, Bug, Beast, Dragon, Undead, Aquatic (Pistol and Mantis Shrimp): `DDCard.TRIBES`. Nothing reads them in
-  combat or the bot. `type` stays troop / building / spell.
-  Planned, not built: the jellyfish (Celestial Jelly) side of the arena flooded, with
-  a bridge from the river to its tower that land units are stuck on, and the
-  mirror on the other side (a waterfall from the tower down to the river that
-  water units can travel). Until then Aquatic units walk on land like
-  everything else.
+  combat or the bot. `type` stays troop / building / spell. Water troops are
+  not "Aquatic" by tribe but by the `swims` card flag (§15).
 * **A unit falling in is out of the fight.** `unit.dropping` (true from
   `setup()` until `FALL_TIME` into its landing, or at once for a summon set
   down with `deploy_timer = 0` or a skeleton that `rises`) keeps it out of
@@ -694,7 +699,9 @@ paragraph wins):
   card to offer): the reward screen opens on phase "path". Left, the enemy's
   relics less starters and ones you hold (`enemy_relic_choices`), a click is
   `take_enemy_relic` and the whole reward. Right, the raid: phase "steal" shows
-  `enemy_deck_choices()` (each kind once), a click is `steal_card` (into `deck`,
+  `enemy_deck_choices()` (each kind once); a click holds a card (`steal_pick`: border
+  stays lit, hover no longer moves it, Back becomes Confirm; click it again to let
+  go, Esc lets go first), Confirm / Enter is `steal_card` (into `deck`,
   noted in `Run.stolen` and history "stolen"), then phase "pick", the card
   reward as before. `stolen` is reset in `report()`. The periodic relic award
   (every elite, every 2nd regular win) is unchanged and still shows on top.
@@ -704,6 +711,27 @@ paragraph wins):
   mirrored; view 1 shows HandPanel 1 there and the relics small in `OPP_TOP`.
   Hover hits are `enemy_relic_hits`; `_draw_relic_tip` takes a `max_x` so the
   top-strip tip stays out from under the column.
+* **Card Reward rooms** (2026-12-12) replaced the ? rooms: room type `draft` takes
+  `event`'s slot in `ROOM_WEIGHTS` (same key order, so every map is laid out and
+  typed exactly as before). `_assign_drafts` gives each one a kind from
+  `DRAFT_KINDS` (species / cost / type) on its own hash "draft:seed:y:x", not the
+  map rng. The map shows the kind only within `DRAFT_SIGHT` 3 steps
+  (`steps_to`, `draft_known`); `seen` keeps it shown once revealed (`_reveal`
+  from `start` and `enter`), farther rooms draw a card with "?". In the room
+  (`run_map._draw_draft`): `draft_options()` gives 3 tribes / costs / types with
+  at least `DRAFT_MIN` 3 cards in `draft_pool()` behind each (relaxed to 1 if
+  too few), `draft_choose` sets `draft_pick`, `draft_cards()` deals 3 of it,
+  `draft_take` / `draft_skip` finish the room. Keys 1-3 and S. Skipping here
+  does not light Fuel for the Fire. Tests: `tests/test_draft_rooms.gd`.
+* **Blessing** (2026-12-12) replaced the start relic pick: after the commander,
+  `Run.blessing_options()` offers 2 of `BLESSINGS` (hash "bless:seed").
+  `choose_blessing` applies relic / upgrade2 / cards2 at once (`blessing_got`,
+  shown with Continue -> `finish_blessing`); card_reward and upgrade1 wait for
+  `bless_take` / `bless_upgrade` / `bless_skip`. `picking` stays true until
+  settled. Map layout: `run_map.row_y` (boss `BOSS_TOP`, `END_GAP` to floor 9
+  and from floor 1 down to the blessing node, `ROW_GAP` 82). `draft_known` is
+  also true for rows <= `pos.y` and with a `reveal_drafts` relic (the
+  Spyglass, `spyglass`, in the award pool). Tests: `tests/test_blessing.gd`.
 * `--scenario=run` now ends at the map after fight 1; the map is checked with a
   throwaway `-s` script (300 seeds: zero rule breaks).
 
@@ -985,3 +1013,55 @@ route planning at the start; that is the thing to avoid, without falling back to
   `DDBot._play_dominion` (gold >= cost + 3, on their own king). Bot sim after: seed 3 `winner=1 time=135.0
   hp0=318 hp1=578`, seed 4 `winner=0 time=135.0 hp0=537 hp1=500` (seed 3 before: `winner=1 time=83.4`).
 * Check: `--scenario=relics --log` (add `--shots=<dir>` for the column at 2 columns).
+
+## 15. Water: the jelly's flood and the channels (built 2026-12-14)
+
+* **`scripts/terrain.gd`** (no class_name, preloaded by `arena.gd` as `TERRAIN`;
+  one instance in `arena.terrain`). Each half has a style: `flood` for the
+  tentacle commander (the Celestial Jelly), `channel` for every other one,
+  `plain` for an elite's half and everywhere under `--terrain=plain`.
+  `arena._terrain_styles()` decides, `_build_board_state` builds it before the
+  towers (the jelly's side towers at `side_tower_cols("flood")` = 6 / 12), and
+  `arena.apply_terrain()` restyles and walks the side towers over when the
+  commanders change after the board was built (the bot sim, `_start_elite_clock`,
+  tests, `--scenario=terrain`).
+* **Geometry, tile space** (x column, y row; continuous for ground, whole tiles
+  for swimmers): channel = the column outside each side tower (3 and 14), from
+  the tower's back edge to the river; flood = the half less the island (two
+  rows against the river, columns 2-15) and the piers (`PIER_HALF` 0.5 either
+  side of the tower's middle line, island to tower). The river (under the
+  bridges too) is always water for swimmers.
+* **Ground troops**: `unit._gate_step` after every `_move` / `_step_to` keeps
+  them out of river water (only on a board with water: the plain board must stay
+  byte-identical, and on it troops chasing a flyer over the river still step in).
+  Shoves, leaps and hops are not gated; a body put in the river walks out freely.
+  `_wade()` (from the status tick) and the copy in `shiesty.gd` apply Slow
+  `arena.WADE_SLOW` 0.4 for `WADE_TIME` 0.25 s each tick in flood water; a burn
+  is left alone (water is not a cure for fire, and one status at a time would
+  make every burn useless on the jelly's half), a stronger slow is kept.
+* **Water troops**: `swims` on the card (Pistol and Mantis Shrimp), read as
+  `unit.swimmer` = `arena.swims(kind)` in `setup()` (false on a plain board).
+  `_waypoint` sends them along `terrain.swim_point` (AStarGrid2D over the swim
+  tiles, corners cut by a wet line test; stranded on land, straight to the
+  nearest water) and `_gate_step` keeps them in it. `can_deploy` needs a swim
+  tile. `_acquire` / `_target_valid` skip what they cannot reach from the water
+  (`terrain.swim_gap`, from a per-tile `shore_dist` table) and the lane
+  fallback is `arena.swim_tower` (nearest reachable enemy tower, else the
+  nearest). Ground troops skip a water troop out in the river beyond reach of
+  the bank (`terrain.river_gap`). The Pistol Shrimp's recoil stops at land, not
+  at the river (`_recoil_room`).
+* **Collisions** (`arena.separate_units`, flag bits 16 / 32 / 64, only set on a
+  board with water): a swimmer and a ground troop on a bridge deck or a pier
+  never touch; a swimmer that moved last tick in a channel shoves a ground troop
+  in that channel sideways (`_shove_off_channel`, toward the nearer bank,
+  outward on a tie) and does not give ground itself.
+* **Drawing**: `arena_draw._terrain_water` (the river's colour, glints) before
+  the river, the piers after the bridges.
+* **Checks**: `tests/test_terrain.gd` (8 tests);
+  `--scenario=terrain --shots=<abs dir>` (goblin vs jelly, a shrimp in each
+  channel, one picture). Bot sim with `--terrain=plain` is byte-identical to
+  before the change (seeds 3, 4, 103).
+* **Not done / mine, not specified**: the numbers (40 % slow); elites dry; the
+  bots know nothing of water beyond `can_deploy` refusing land for swimmers (no
+  shrimp placement logic); spells and buildings ignore terrain (a building can
+  stand in a channel); the spider's webs still only skip river water.

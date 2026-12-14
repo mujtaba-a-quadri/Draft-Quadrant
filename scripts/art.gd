@@ -143,6 +143,12 @@ static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: f
 			wolf(ci, r, facing, t, {}, ink_col)
 		"meerkats":
 			meerkat(ci, r, facing, t, false, ink_col)
+		"rodents", "rat":
+			rodent(ci, r, facing, t, false, ink_col)
+		"drake":
+			drake(ci, r, facing, t, {"fly": true}, ink_col)
+		"mouse":
+			rodent(ci, r * 0.8, facing, t, true, ink_col)
 		"ant":
 			ant(ci, r, facing, t, ink_col)
 		"goatrider":
@@ -1190,6 +1196,22 @@ static func _relic_glyph(ci: CanvasItem, id: String, c: Vector2, s: float, t: fl
 				ellipse(ci, c + Vector2(0, s * 0.14), s * 0.32, s * 0.12, Color(0.06, 0.05, 0.1), 1.0)
 			else:
 				pearl(ci, c + Vector2(0, s * 0.02), s * 0.36)
+		"spyglass":
+			# a brass telescope, three sections, lens at the wide end
+			var brass := Color(0.86, 0.66, 0.26)
+			var ax := Vector2(1.0, -0.62).normalized()
+			var nrm := ax.orthogonal()
+			var base := c - ax * s * 0.85
+			for k in 3:
+				var a0 := base + ax * s * 0.55 * float(k)
+				var a1 := a0 + ax * s * 0.6
+				var w := s * (0.2 + 0.09 * float(k))
+				poly(ci, PackedVector2Array([a0 + nrm * w, a1 + nrm * w, a1 - nrm * w, a0 - nrm * w]),
+					brass.darkened(0.12 * float(2 - k)), 1.2)
+			var lens := base + ax * s * 1.7
+			ci.draw_circle(lens, s * 0.3, Color(0.55, 0.8, 0.95))
+			ci.draw_arc(lens, s * 0.3, 0.0, TAU, 20, OUTLINE, 1.4, true)
+			ci.draw_circle(lens + Vector2(-s * 0.08, -s * 0.08), s * 0.08, Color(1, 1, 1, 0.8))
 		"hive_shard":
 			for k in 3:
 				var hc := c + Vector2.from_angle(-PI * 0.5 + TAU * float(k) / 3.0) * s * 0.42
@@ -4641,6 +4663,194 @@ static func meerkat(ci: CanvasItem, r: float, facing: float, t: float, run: bool
 	ink = keep
 
 
+## The Rodent Gang, side view on all fours: the rat (brown, long bare tail,
+## small ears, pointed snout) or, with `mouse`, a smaller grey mouse with big
+## round pink ears. The legs patter on the clock t.
+static func rodent(ci: CanvasItem, r: float, facing: float, t: float, mouse: bool = false,
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var fur := Color(0.66, 0.66, 0.7) if mouse else Color(0.55, 0.4, 0.28)
+	var belly := Color(0.86, 0.86, 0.88) if mouse else Color(0.78, 0.66, 0.52)
+	var pink := Color(0.95, 0.68, 0.7)
+	var dark := Color(0.12, 0.1, 0.1)
+	var step := sin(t * 14.0) * 0.12
+	# the tail: a long bare curve behind (longer on the rat)
+	var tl := 1.35 if not mouse else 1.0
+	var tail := PackedVector2Array([P.call(-0.62, 0.2), P.call(-0.62 - 0.35 * tl, 0.32),
+		P.call(-0.62 - 0.7 * tl, 0.18 + step * 0.5), P.call(-0.62 - 0.95 * tl, -0.1)])
+	ci.draw_polyline(tail, ink, r * 0.09 + 3.0, true)
+	ci.draw_polyline(tail, pink.darkened(0.08), r * 0.09, true)
+	# legs, two pairs pattering
+	for leg in [[-0.38, step], [0.3, -step]]:
+		var hip: Vector2 = P.call(float(leg[0]), 0.25)
+		var foot: Vector2 = P.call(float(leg[0]) + float(leg[1]), 0.6)
+		ci.draw_line(hip, foot, ink, r * 0.12 + 3.0, true)
+		ci.draw_line(hip, foot, fur.darkened(0.15), r * 0.12, true)
+		ci.draw_line(foot, foot + P.call(0.1, 0.0), pink, maxf(1.0, r * 0.07), true)
+	# body: a low teardrop, belly paler
+	var body := PackedVector2Array()
+	for i in 18:
+		var a := TAU * float(i) / 18.0
+		body.append(P.call(-0.1 + cos(a) * 0.6, 0.1 + sin(a) * 0.36))
+	poly(ci, body, fur)
+	var bel := PackedVector2Array()
+	for i in 12:
+		var a := PI * float(i) / 11.0
+		bel.append(P.call(-0.1 + cos(a) * 0.45, 0.2 + sin(a) * 0.22))
+	ci.draw_colored_polygon(bel, belly)
+	# head: forward and a little up, the snout to a pink nose
+	var hc: Vector2 = P.call(0.5, -0.06)
+	poly(ci, PackedVector2Array([hc + P.call(-0.2, -0.24), hc + P.call(0.12, -0.2), hc + P.call(0.46, 0.08),
+		hc + P.call(0.1, 0.24), hc + P.call(-0.24, 0.18)]), fur)
+	ci.draw_circle(hc + P.call(0.46, 0.08), r * 0.07, pink)
+	# whiskers
+	for wy in [-0.02, 0.1]:
+		ci.draw_line(hc + P.call(0.38, 0.08), hc + P.call(0.62, float(wy)), Color(dark.r, dark.g, dark.b, 0.5),
+			maxf(1.0, r * 0.03), true)
+	# ear: big and round on the mouse, small on the rat
+	var er := r * (0.24 if mouse else 0.13)
+	var ec: Vector2 = hc + P.call(-0.12, -0.28 - (0.1 if mouse else 0.0))
+	circle(ci, ec, er, fur)
+	ci.draw_circle(ec, er * 0.6, pink)
+	# eye
+	ci.draw_circle(hc + P.call(0.12, -0.06), r * 0.06, dark)
+	ci.draw_circle(hc + P.call(0.13, -0.08), r * 0.022, Color(1, 1, 1, 0.8))
+	ink = keep
+
+
+## The Azure Drake, side view: a classic western fire-breather, small and blue.
+## Bat wings, back spines, swept horns, a spade-tipped tail.
+## pose: fly (wings spread and flapping), tuck 0..1 (the dive: wings folded
+## back along the body, neck stretched forward), land 0..1 (-1 when not
+## landing: the wings flare then fold as it comes down, legs reaching), claw
+## 0..1 (a foreleg swipe), breath 0..1 (jaw open, blue glow at the mouth).
+static func drake(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var hide := Color(0.22, 0.46, 0.86)
+	var dark := Color(0.12, 0.25, 0.55)
+	var belly := Color(0.74, 0.86, 0.97)
+	var membrane := Color(0.45, 0.68, 0.96)
+	var horn := Color(0.93, 0.89, 0.74)
+	var fly := bool(pose.get("fly", false))
+	var tuck := clampf(float(pose.get("tuck", 0.0)), 0.0, 1.0)
+	var land := float(pose.get("land", -1.0))
+	var claw := clampf(float(pose.get("claw", 0.0)), 0.0, 1.0)
+	var breath := clampf(float(pose.get("breath", 0.0)), 0.0, 1.0)
+	var flap := sin(t * 7.0) * (1.0 - tuck) if fly else 0.0
+	# how open the wings are: spread in the air, folded on the ground, and
+	# through a landing a flare that folds away
+	var open := 1.0 if fly else 0.0
+	if land >= 0.0:
+		open = 1.0 - ease(land, 2.0)
+	# wing points: tip, then three along the trailing edge, from the shoulder
+	var spread := [Vector2(-0.55, -1.45 - 0.35 * flap), Vector2(-1.15, -0.95 - 0.15 * flap), Vector2(-0.95, -0.45),
+		Vector2(-0.4, -0.22)]
+	var folded := [Vector2(-0.3, -1.0), Vector2(-0.78, -0.62), Vector2(-0.6, -0.3), Vector2(-0.15, -0.2)]
+	var tucked := [Vector2(-1.15, -0.62), Vector2(-1.25, -0.4), Vector2(-0.85, -0.18), Vector2(-0.3, -0.14)]
+	var wing_at := func(i: int) -> Vector2:
+		var v: Vector2 = (folded[i] as Vector2).lerp(spread[i], open)
+		return v.lerp(tucked[i], tuck)
+	var shoulder := Vector2(0.12, -0.28)
+	var draw_wing := func(shift: float, fill: Color, bone: Color) -> void:
+		var root: Vector2 = P.call(shoulder.x + shift, shoulder.y)
+		var pts := PackedVector2Array([root])
+		for i in 4:
+			var w: Vector2 = wing_at.call(i)
+			pts.append(P.call(w.x + shift, w.y))
+		poly(ci, pts, fill)
+		for i in 3:
+			ci.draw_line(root, pts[i + 1], bone, maxf(1.2, r * 0.06), true)
+	# the far wing, behind everything, darker
+	draw_wing.call(0.12, membrane.darkened(0.3), dark.darkened(0.2))
+	# the tail: a thick curve back and down, tapering, a spade at its end
+	var tail := PackedVector2Array()
+	for i in 7:
+		var q := float(i) / 6.0
+		var sway := 0.1 * sin(t * 3.0 + q * 2.5)
+		tail.append(P.call(-0.5 - q * 1.05 - 0.25 * tuck * q, 0.12 + 0.28 * sin(q * PI * 0.9) * (1.0 - 0.6 * tuck) + sway * q))
+	for i in tail.size() - 1:
+		var w2: float = r * (0.26 - 0.03 * float(i))
+		ci.draw_line(tail[i], tail[i + 1], ink, w2 + 2.4, true)
+	for i in tail.size() - 1:
+		var w3: float = r * (0.26 - 0.03 * float(i))
+		ci.draw_line(tail[i], tail[i + 1], hide.darkened(0.08), w3, true)
+	var tip: Vector2 = tail[tail.size() - 1]
+	var tdir: Vector2 = (tip - tail[tail.size() - 2]).normalized()
+	var tside := tdir.orthogonal()
+	poly(ci, PackedVector2Array([tip + tdir * r * 0.28, tip + tside * r * 0.16, tip - tdir * r * 0.06,
+		tip - tside * r * 0.16]), dark)
+	# legs: tucked up in flight, standing on the ground, reaching while landing
+	var reach_down := 0.0 if fly else 1.0
+	if land >= 0.0:
+		reach_down = 1.0
+	for leg in [[-0.3, 0.0], [0.32, claw]]:
+		var lx: float = float(leg[0])
+		var sw: float = float(leg[1])
+		var hip: Vector2 = P.call(lx, 0.22)
+		var tucked_foot: Vector2 = P.call(lx - 0.28, 0.42)
+		var stand_foot: Vector2 = P.call(lx + 0.05 + 0.35 * sw, 0.72 - 0.4 * sw)
+		var foot: Vector2 = tucked_foot.lerp(stand_foot, reach_down)
+		ci.draw_line(hip, foot, ink, r * 0.2 + 2.4, true)
+		ci.draw_line(hip, foot, hide.darkened(0.15), r * 0.2, true)
+		for c in 3:
+			ci.draw_line(foot, foot + P.call(0.1 + 0.04 * float(c), 0.02 * float(c) - 0.02), horn,
+				maxf(1.0, r * 0.05), true)
+	# the body: a deep chest, a paler belly, spines down the back
+	var body := PackedVector2Array()
+	for i in 20:
+		var a := TAU * float(i) / 20.0
+		body.append(P.call(-0.05 + cos(a) * 0.62, 0.05 + sin(a) * (0.36 - 0.06 * tuck)))
+	poly(ci, body, hide)
+	var bel := PackedVector2Array()
+	for i in 12:
+		var a := PI * float(i) / 11.0
+		bel.append(P.call(-0.02 + cos(a) * 0.48, 0.16 + sin(a) * 0.2))
+	ci.draw_colored_polygon(bel, belly)
+	for s in 4:
+		var sx := -0.42 + 0.22 * float(s)
+		var top: Vector2 = P.call(sx, -0.28)
+		poly(ci, PackedVector2Array([top + P.call(-0.07, 0.04), top + P.call(0.0, -0.16), top + P.call(0.07, 0.04)]), dark, 1.4)
+	# the neck: up and forward to the head, stretched level in the dive
+	var head: Vector2 = P.call(0.78, -0.72).lerp(P.call(1.02, -0.3), tuck)
+	var neck_a: Vector2 = P.call(0.38, -0.12)
+	var neck_m: Vector2 = neck_a.lerp(head, 0.5) + P.call(-0.06, -0.06) * (1.0 - tuck)
+	for seg in [[neck_a, neck_m], [neck_m, head]]:
+		ci.draw_line(seg[0], seg[1], ink, r * 0.3 + 2.4, true)
+	for seg in [[neck_a, neck_m], [neck_m, head]]:
+		ci.draw_line(seg[0], seg[1], hide, r * 0.3, true)
+	ci.draw_line(neck_a.lerp(neck_m, 0.2) + P.call(0.04, 0.08), neck_m.lerp(head, 0.8) + P.call(0.04, 0.08), belly,
+		r * 0.1, true)
+	# the head: horns swept back, a long snout, the jaw drops for the breath
+	for hz in [[-0.1, -0.12, -0.46, -0.36], [-0.02, -0.14, -0.34, -0.44]]:
+		var h0: Vector2 = head + P.call(float(hz[0]), float(hz[1]))
+		var h1: Vector2 = head + P.call(float(hz[2]), float(hz[3]))
+		ci.draw_line(h0, h1, ink, r * 0.1 + 2.0, true)
+		ci.draw_line(h0, h1, horn, r * 0.1, true)
+	var jaw_drop := 0.16 * breath
+	poly(ci, PackedVector2Array([head + P.call(-0.06, 0.06), head + P.call(0.4, 0.06 + jaw_drop),
+		head + P.call(0.36, 0.12 + jaw_drop), head + P.call(0.02, 0.18)]), hide.darkened(0.12))
+	poly(ci, PackedVector2Array([head + P.call(-0.16, -0.12), head + P.call(0.14, -0.16), head + P.call(0.46, -0.02),
+		head + P.call(0.44, 0.06), head + P.call(0.04, 0.1), head + P.call(-0.18, 0.08)]), hide)
+	ci.draw_circle(head + P.call(0.4, -0.02), r * 0.03, dark)
+	ci.draw_circle(head + P.call(0.08, -0.05), r * 0.075, Color(1.0, 0.86, 0.3))
+	ci.draw_line(head + P.call(0.08, -0.1), head + P.call(0.08, 0.0), Color(0.1, 0.08, 0.06), maxf(1.0, r * 0.03), true)
+	if breath > 0.0:
+		# blue fire at the open mouth
+		var m: Vector2 = head + P.call(0.44, 0.06 + jaw_drop * 0.5)
+		ci.draw_circle(m + P.call(0.1, 0.0), r * 0.22 * breath, Color(0.3, 0.55, 1.0, 0.45 * breath))
+		ci.draw_circle(m + P.call(0.06, 0.0), r * 0.12 * breath, Color(0.75, 0.9, 1.0, 0.9 * breath))
+	# the near wing, over the body
+	draw_wing.call(0.0, membrane, dark)
+	ink = keep
+
+
 const GOAT_WOOL := Color(0.95, 0.94, 0.89)
 const GOAT_SHADE := Color(0.78, 0.77, 0.72)
 const RIDER_SKIN := Color(0.86, 0.6, 0.48)
@@ -5698,7 +5908,7 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 			creature(ci, "hero", r, 1.0, t)
 		"fu":
 			creature(ci, "fu", r, 1.0, t)
-		"hawk":
+		"honeycreeper":
 			bird(ci, r, 1.0, t, lead)
 		"zombie":
 			creature(ci, "zombie", r, 1.0, t)
@@ -5767,6 +5977,13 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 			creature(ci, "wolves", r * 0.85, 1.0, t)
 		"meerkats":
 			creature(ci, "meerkats", r, 1.0, t)
+		"rodents", "rat":
+			creature(ci, "rat", r * 0.85, 1.0, t)
+		"drake":
+			# wings spread well past the body: shrink to keep them on the card
+			creature(ci, "drake", r * 0.62, 1.0, t)
+		"mouse":
+			creature(ci, "mouse", r * 0.85, 1.0, t)
 		"ant":
 			creature(ci, "ant", r, 1.0, t)
 		"goatrider":

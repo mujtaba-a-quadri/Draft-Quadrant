@@ -206,6 +206,24 @@ var drone_biting := false
 var burn_per_hit := 0.0
 ## Second phase of a chicken: fly at the target and burst on contact.
 var kamikaze_cfg: Dictionary = {}
+## The Azure Drake (card key "drake"): flies; a troop in aggro makes it hover,
+## spit one blue fireball and dive; a dive into a ground troop lands it for
+## good (_tick_drake). drake_phase is one of the DRAKE_* below.
+var drake_cfg: Dictionary = {}
+const DRAKE_FLY := 0
+const DRAKE_HOVER := 1
+const DRAKE_DIVE := 2
+const DRAKE_LAND := 3
+const DRAKE_GROUND := 4
+var drake_phase := DRAKE_FLY
+var drake_t := 0.0
+var drake_fired := false
+## grounded: the instance id of the last target it spat a fireball at
+var drake_fired_at := 0
+## picture only: wings tucked (0..1), the breath at its mouth (s left)
+var drake_tuck := 0.0
+var breath_t := 0.0
+const BREATH_SHOW := 0.3
 ## Primal Aphid: a cone of pellets instead of a single shot.
 var spread_cfg: Dictionary = {}
 var targets_weakest := false
@@ -396,6 +414,9 @@ var roll_level := 0
 var roll_timer := 0.0
 var trail_t := 0.0
 var moved_this_frame := false
+## A water troop (`swims` on its card, on a board with water): it paths through
+## the water and never steps onto land (arena.terrain).
+var swimmer := false
 var has_projectile := false
 var deploy_timer := 0.0
 ## The whole of this unit's landing (DEPLOY_DELAY, or the arena's longer
@@ -431,6 +452,8 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 	hits_air = bool(d.get("hits_air", false))
 	if bool(d.get("flying_unit", false)):
 		flying = true
+	# a water troop keeps to the water, when this board has any (terrain.gd)
+	swimmer = arena.swims(k) and not flying
 	roll_cfg = d.get("roll", {})
 	charge_cfg = d.get("charge", {})
 	recoil_cfg = d.get("recoil", {})
@@ -443,6 +466,7 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 	staff_cfg = d.get("staff", {})
 	chicken_cfg = d.get("chicken", {})
 	kamikaze_cfg = d.get("kamikaze", {})
+	drake_cfg = d.get("drake", {})
 	spread_cfg = d.get("spread", {})
 	burn_per_hit = float(d.get("burn", 0.0))
 	targets_weakest = bool(d.get("targets_weakest", false))
@@ -849,6 +873,8 @@ func _physics_process(delta: float) -> void:
 		slow_time = maxf(0.0, slow_time - delta)
 		if slow_time <= 0.0:
 			clear_status()
+	if not flying and not swimmer and not stationary and arena.terrain.active and arena.terrain.wading(position):
+		_wade()
 
 	if not devour_cfg.is_empty() and not devoured and _mate_ready_to_eat():
 		_start_devour()
@@ -895,6 +921,12 @@ func _physics_process(delta: float) -> void:
 	if kind == "dragon" and not flying and hp <= max_hp * 0.5 and hp > 0.0:
 		_take_off()
 
+	if not drake_cfg.is_empty():
+		# the Azure Drake picks its own targets in every phase
+		_tick_drake(delta)
+		_redraw_due = true
+		return
+
 	# a turned alchemist only has eyes for structures; _acquire enforces it, so
 	# the nearest tower *or* building is what he charges
 
@@ -929,7 +961,7 @@ func _physics_process(delta: float) -> void:
 	if target == null and not stationary:
 		# nothing worth shooting: advance on the nearest enemy tower rather than
 		# standing in the open waiting for someone to walk into range
-		target = arena.nearest_enemy_tower(team, position)
+		target = arena.swim_tower(team, position, radius_t, reach) if swimmer else arena.nearest_enemy_tower(team, position)
 	if target == null:
 		state = S.IDLE if stationary else S.APPROACH
 		_redraw_due = true
@@ -1086,11 +1118,54 @@ func _end_charge() -> void:
 	speed = ground_speed
 
 
+## Wading in the jelly's flood: Slow while in it, refreshed every tick. A burn
+## is left to run out first (one status at a time, and water should not be the
+## cure for fire); a stronger slow already on it is kept.
+func _wade() -> void:
+	if status == Status.BURN:
+		return
+	if status == Status.SLOW and slow_amount >= arena.WADE_SLOW:
+		slow_time = maxf(slow_time, arena.WADE_TIME)
+		return
+	slow(arena.WADE_SLOW, arena.WADE_TIME)
+
+
+## The next point on the way to `goal`: over a bridge for a ground troop,
+## through the water for a water troop.
+func _waypoint(goal: Vector2) -> Vector2:
+	if swimmer:
+		return arena.terrain.swim_point(position, goal)
+	return arena.route_point(position, goal)
+
+
+## After a step from `old`: a water troop may not climb out onto land, and (on a
+## board with water) a ground troop may not walk into the river. Blocked, it
+## slides along whichever axis is still open, or stays. Shoves and leaps are not
+## gated; a body put somewhere it should not be walks out freely.
+func _gate_step(old: Vector2) -> void:
+	if flying or not arena.terrain.active:
+		return
+	if _can_stand(position) or not _can_stand(old):
+		return
+	var step := position - old
+	for p in [old + Vector2(step.x, 0.0), old + Vector2(0.0, step.y)]:
+		if _can_stand(p):
+			position = p
+			return
+	position = old
+
+
+func _can_stand(at: Vector2) -> bool:
+	if swimmer:
+		return arena.terrain.swim_ok(at)
+	return _ground_ok(at)
+
+
 func _move(delta: float, at: Vector2 = Vector2.INF) -> void:
 	var goal: Vector2 = target.position if at == Vector2.INF else at
 	var wp := goal
 	if not flying:
-		wp = arena.route_point(position, goal)
+		wp = _waypoint(goal)
 	var dir := wp - position
 	if dir.length() < 1.0:
 		dir = goal - position
@@ -1102,7 +1177,9 @@ func _move(delta: float, at: Vector2 = Vector2.INF) -> void:
 	var spd := speed * (1.0 - (slow_amount if status == Status.SLOW else 0.0))
 	if shield_up:
 		spd *= float(shield_cfg["move_mult"])
+	var old := position
 	position += dir * spd * arena.TILE * delta
+	_gate_step(old)
 	move_dir = dir
 	moved_this_frame = true
 
@@ -1526,7 +1603,8 @@ func _snap() -> void:
 
 
 ## How far (up to `tiles`) the shrimp can be kicked along `dir` before it
-## would leave the board, enter the river or run into a building.
+## would leave the board, enter the river (leave the water, swimming) or run
+## into a building.
 func _recoil_room(dir: Vector2, tiles: float) -> float:
 	var step := 0.2
 	var n := int(ceilf(tiles / step))
@@ -1536,7 +1614,10 @@ func _recoil_room(dir: Vector2, tiles: float) -> float:
 		var d: float = minf(tiles, float(i) * step)
 		var p: Vector2 = position + dir.normalized() * d * float(arena.TILE)
 		var t: Vector2i = arena.tile_of(p)
-		if not br.has_point(p) or not arena.valid_tile(t) or arena.is_water(t) or arena.building_at(t) != null:
+		if not br.has_point(p) or not arena.valid_tile(t) or arena.building_at(t) != null:
+			break
+		# a water troop is kicked along the water, a land troop along the land
+		if (not arena.terrain.swim_ok(p)) if swimmer else arena.is_water(t):
 			break
 		ok = d
 	return ok
@@ -2817,6 +2898,169 @@ func _take_off() -> void:
 	arena.banner_flash("The chains break — the dragon takes to the skies!")
 
 
+## The Azure Drake, every tick it is not stunned or shoved.
+##   FLY:    no troop in aggro: fly at the nearest tower / building and spit
+##           fireballs at it from fire_range. A troop in aggro: HOVER.
+##   HOVER:  `hover` s on the spot; the fireball goes at `fire_at` s.
+##   DIVE:   wings tucked, speed x dive_mult, straight at it. Contact with a
+##           ground troop: LAND (dmg x land_mult, then grounded for good).
+##           Contact with a flyer: one claw, and it stays up (FLY).
+##   LAND:   land_time s coming down (picture), committed.
+##   GROUND: walks at `walk`, claws; each new target gets one fireball first.
+func _tick_drake(delta: float) -> void:
+	breath_t = maxf(0.0, breath_t - delta)
+	drake_tuck = move_toward(drake_tuck, 1.0 if drake_phase == DRAKE_DIVE else 0.0, delta * 6.0)
+	match drake_phase:
+		DRAKE_FLY:
+			var prey := _drake_prey()
+			if prey != null:
+				target = prey
+				drake_phase = DRAKE_HOVER
+				drake_t = 0.0
+				drake_fired = false
+				state = S.IDLE
+				return
+			if target == null or not _target_valid(target) or not (target.is_building() or target.is_tower()):
+				target = _acquire()
+			if target == null:
+				target = arena.nearest_enemy_tower(team, position)
+			if target == null:
+				state = S.APPROACH
+				return
+			if arena.tiles_between(position, target.position) > float(drake_cfg["fire_range"]):
+				state = S.APPROACH
+				_move(delta)
+				return
+			state = S.ATTACK
+			_face(target)
+			if atk_cd <= 0.0:
+				_drake_fire(target)
+				atk_cd = float(drake_cfg["fire_every"])
+		DRAKE_HOVER:
+			if target == null or not _target_valid(target):
+				drake_phase = DRAKE_FLY
+				return
+			state = S.IDLE
+			_face(target)
+			drake_t += delta
+			if not drake_fired and drake_t >= float(drake_cfg["fire_at"]):
+				drake_fired = true
+				_drake_fire(target)
+			if drake_t >= float(drake_cfg["hover"]):
+				drake_phase = DRAKE_DIVE
+				speed = ground_speed * float(drake_cfg["dive_mult"])
+		DRAKE_DIVE:
+			if target == null or not _target_valid(target):
+				# the prey is gone: back to flying
+				drake_phase = DRAKE_FLY
+				speed = ground_speed
+				return
+			var gap: float = arena.gap_between(position, target.position, radius_t, float(target.get_radius_t()))
+			if gap > float(drake_cfg["contact"]):
+				state = S.APPROACH
+				_move(delta)
+				return
+			speed = ground_speed
+			if target.get("flying") == true:
+				# a flyer: one claw in passing, and it stays in the air
+				arena.reserve_damage(get_instance_id(), target, dmg)
+				target.take_damage(dmg, position, self)
+				arena.release_reservation(get_instance_id())
+				_mark_attack()
+				drake_phase = DRAKE_FLY
+				atk_cd = float(drake_cfg["fire_every"])
+				return
+			_drake_land()
+		DRAKE_LAND:
+			drake_t += delta
+			state = S.IDLE
+			if drake_t >= float(drake_cfg["land_time"]):
+				drake_phase = DRAKE_GROUND
+				state = S.APPROACH
+		DRAKE_GROUND:
+			if target == null or not _target_valid(target):
+				target = _acquire()
+			elif atk_cd <= 0.0:
+				var cand: Node = _acquire()
+				if cand != null and cand != target and arena.tiles_between(position, cand.position) \
+						< arena.tiles_between(position, target.position) - 0.3:
+					target = cand
+			if target == null:
+				target = arena.nearest_enemy_tower(team, position)
+			if target == null:
+				state = S.IDLE
+				return
+			# a new target gets one fireball, once it is in range
+			var tid: int = target.get_instance_id()
+			if tid != drake_fired_at and arena.tiles_between(position, target.position) <= float(drake_cfg["fire_range"]):
+				drake_fired_at = tid
+				_face(target)
+				_drake_fire(target)
+			var g2: float = arena.gap_between(position, target.position, radius_t, float(target.get_radius_t()))
+			if g2 <= reach:
+				state = S.ATTACK
+				_attack()
+			else:
+				state = S.APPROACH
+				_move(delta)
+
+
+## The nearest enemy troop (not a building or a tower) inside aggro, ground or air.
+func _drake_prey() -> Node:
+	var best: Node = null
+	var best_d := INF
+	for e in arena.enemy_units(team):
+		if not is_instance_valid(e) or e.dead or e.is_building() or e.is_tower():
+			continue
+		if e.get("untargetable") == true or arena.is_doomed(e):
+			continue
+		if e.get("flying") == true and not hits_air:
+			continue
+		var d: float = arena.tiles_between(position, e.position)
+		if d <= aggro and d < best_d - 0.0001:
+			best = e
+			best_d = d
+	return best
+
+
+## One blue fireball at `t`, homing (it follows a moving troop). Its damage is
+## fire_dmg / the card's dmg of this drake's own (upgraded) dmg.
+func _drake_fire(t: Node) -> void:
+	var card_dmg := float(DDCard.get_card(kind)["dmg"])
+	var fire := dmg * float(drake_cfg["fire_dmg"]) / maxf(1.0, card_dmg)
+	breath_t = BREATH_SHOW
+	var mouth: Vector2 = position + Vector2(facing * radius_t * 0.9, -radius_t * 0.6) * arena.TILE
+	arena.reserve_damage(get_instance_id(), t, fire)
+	arena.spawn_projectile(mouth, t.position, team, fire, 0.0, "drakefire", get_instance_id(), "bolt", false, self,
+		float(drake_cfg["fire_speed"]), t, {"seek": t})
+
+
+## Down onto the troop it dived at: double damage, and it never flies again.
+func _drake_land() -> void:
+	var hit := dmg * float(drake_cfg["land_mult"])
+	arena.reserve_damage(get_instance_id(), target, hit)
+	target.take_damage(hit, position, self)
+	arena.release_reservation(get_instance_id())
+	flying = false
+	hits_air = bool(drake_cfg.get("ground_hits_air", false))
+	speed = float(drake_cfg["walk"])
+	ground_speed = speed
+	drake_phase = DRAKE_LAND
+	drake_t = 0.0
+	drake_fired_at = target.get_instance_id() if is_instance_valid(target) else 0
+	atk_cd = float(drake_cfg["land_time"])
+	state = S.IDLE
+	# flying is part of who can target it: the roster caches must rebuild
+	arena.roster_ver += 1
+	arena.shake(3.0)
+	arena.spawn_splash_ring(position, 0.9, team)
+
+
+func _face(t: Node) -> void:
+	if absf(t.position.x - position.x) > 1.0:
+		facing = signf(t.position.x - position.x)
+
+
 func _target_valid(t: Node) -> bool:
 	if t == null or not is_instance_valid(t):
 		return false
@@ -2826,6 +3070,22 @@ func _target_valid(t: Node) -> bool:
 		return false
 	if t.get("flying") == true and not hits_air:
 		return false
+	if (swimmer or t.get("swimmer") == true) and not t.is_tower() and not _reachable(t, 0.5):
+		return false
+	return true
+
+
+## Whether this troop can get within reach of `e` (plus `slack` tiles): a water
+## troop only from the water, a ground troop only from the bank when `e` is a
+## water troop out in the river. Everything else can always be reached.
+func _reachable(e: Node, slack: float = 0.0) -> bool:
+	if flying:
+		return true
+	var er: float = float(e.get_radius_t())
+	if swimmer:
+		return arena.terrain.swim_gap(e.position, er, radius_t) <= reach + 0.1 + slack
+	if e.get("swimmer") == true:
+		return arena.terrain.river_gap(e.position) - er - radius_t <= reach + slack
 	return true
 
 
@@ -3371,7 +3631,7 @@ func _ant_marked_foe() -> Node:
 ## Walk toward `goal` at `spd` tiles a second along the river-aware route,
 ## without overshooting it.
 func _step_to(goal: Vector2, spd: float, delta: float, keep_facing: bool = false) -> void:
-	var wp: Vector2 = arena.route_point(position, goal)
+	var wp: Vector2 = _waypoint(goal)
 	var dir := wp - position
 	if dir.length() < 1.0:
 		dir = goal - position
@@ -3379,7 +3639,9 @@ func _step_to(goal: Vector2, spd: float, delta: float, keep_facing: bool = false
 	if dl < 0.001:
 		return
 	var s: float = spd * (1.0 - (slow_amount if status == Status.SLOW else 0.0)) * float(arena.TILE) * delta
+	var old := position
 	position += dir / dl * minf(s, dl)
+	_gate_step(old)
 	if not keep_facing and absf(dir.x) > 0.05 * dl:
 		facing = signf(dir.x)
 	moved_this_frame = true
@@ -3401,6 +3663,8 @@ func _acquire() -> Node:
 			if troops_only and (e.is_building() or e.is_tower()):
 				continue
 			if phase2 and not (e.is_building() or e.is_tower()):
+				continue
+			if (swimmer or e.get("swimmer") == true) and not _reachable(e):
 				continue
 			var dw: float = arena.tiles_between(position, e.position)
 			if dw > aggro:
@@ -3424,6 +3688,8 @@ func _acquire() -> Node:
 		if troops_only and (e.is_building() or e.is_tower()):
 			continue
 		if phase2 and not (e.is_building() or e.is_tower()):
+			continue
+		if (swimmer or e.get("swimmer") == true) and not _reachable(e):
 			continue
 		if kind == "dragon" and flying and not e.is_building():
 			continue
@@ -3697,6 +3963,13 @@ func _draw() -> void:
 		lift = 18.0 + sin(clock * 2.2) * 3.0
 		draw_set_transform(Vector2(0, px * 0.55), 0.0, Vector2(1.0, 0.42))
 		draw_circle(Vector2.ZERO, px * 0.95, Color(0.05, 0.06, 0.1, 0.32))
+	elif drake_phase == DRAKE_LAND and not drake_cfg.is_empty():
+		# the Azure Drake coming down onto what it dived at: from flying height
+		# to the ground, eased, the shadow growing under it
+		var lf2: float = clampf(drake_t / maxf(0.05, float(drake_cfg["land_time"])), 0.0, 1.0)
+		lift = 18.0 * (1.0 - ease(lf2, 0.6))
+		draw_set_transform(Vector2(0, px * 0.55), 0.0, Vector2(1.0, 0.42))
+		draw_circle(Vector2.ZERO, px * (0.95 + 0.15 * lf2), Color(0.05, 0.06, 0.1, 0.32))
 	elif jumping:
 		# the leap that ends Penny's spin: a hop and a drop, shadow left on the ground
 		var jf: float = clampf(jump_t / maxf(0.1, float(dodge_cfg.get("jump_time", 0.35))), 0.0, 1.0)
@@ -3802,6 +4075,9 @@ func _draw() -> void:
 			"bite": attack_stretch / ATTACK_STRETCH}, ink)
 	elif kind == "meerkats":
 		DDArt.meerkat(self, px, facing, clock, moved_this_frame, ink)
+	elif kind == "rat" or kind == "mouse":
+		# the Rodent Gang: legs patter only while moving
+		DDArt.rodent(self, px, facing, clock if moved_this_frame else 0.0, kind == "mouse", ink)
 	elif kind == "goatrider":
 		DDArt.goat_rider(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
 			"ram": 1.0 - ram_t / RAM_SHOW if ram_t > 0.0 else 0.0,
@@ -3880,8 +4156,14 @@ func _draw() -> void:
 	elif kind == "neko":
 		DDArt.nekomancer(self, px, facing, clock, {"wind": cloak_t / CLOAK_WIND,
 			"cast": beam_t / BEAM_SHOW, "walk": state == S.APPROACH}, ink, arena.team_color(int(team)))
-	elif kind == "hawk":
+	elif kind == "honeycreeper":
 		DDArt.bird(self, px, facing, clock, bird_lead, ink)
+	elif kind == "drake":
+		var land_k := -1.0
+		if drake_phase == DRAKE_LAND:
+			land_k = clampf(drake_t / maxf(0.05, float(drake_cfg["land_time"])), 0.0, 1.0)
+		DDArt.drake(self, px, facing, clock, {"fly": flying, "tuck": drake_tuck, "land": land_k,
+			"claw": attack_stretch / ATTACK_STRETCH if not flying else 0.0, "breath": breath_t / BREATH_SHOW}, ink)
 	elif kind == "dragon":
 		DDArt.dragon(self, px, facing, clock, flying, 0.0, ink)
 		if flying:
