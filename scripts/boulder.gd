@@ -66,7 +66,7 @@ func _suck(delta: float) -> void:
 	for u in area.units.duplicate():
 		if not is_instance_valid(u) or u.dead:
 			continue
-		if int(u.team) == team:
+		if int(u.team) == team or u.get("riding") == true:
 			continue
 		var to: Vector2 = epicenter - u.position
 		if to.length() > SUCK_RADIUS * float(area.TILE):

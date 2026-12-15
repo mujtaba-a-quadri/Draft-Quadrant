@@ -89,7 +89,7 @@ static func tip_for(hit: Dictionary) -> Array:
 	return [String(tip[0]), body]
 
 const ATTACK_NAMES := {
-	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "archibald": "Yazh Bow", "lich": "Reaping Scythe", "shrimp": "Snap", "ammit": "Claws", "beetle": "Boiling Spray", "culverin": "Culverin", "mantisshrimp": "Cavitation Punch", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "rodents": "Bite", "rat": "Bite", "mouse": "Bite", "drake": "Claws", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite", "raptorbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
+	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "archibald": "Yazh Bow", "lich": "Reaping Scythe", "shrimp": "Snap", "ammit": "Claws", "beetle": "Boiling Spray", "culverin": "Culverin", "mantisshrimp": "Cavitation Punch", "nessie": "Loch Beam", "dolphin": "Beak", "groupers": "Gulp", "scuba": "Speargun", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "rodents": "Bite", "rat": "Bite", "mouse": "Bite", "drake": "Claws", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite", "raptorbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
 	"slate": "Jawbreaker", "honeycreeper": "Dive", "hedgehog": "Quills",
 	"hero": "Sword", "alchemist": "Splash Potion", "zombie": "Claw",
 	"snowman": "—", "idol": "Taunt", "lizard": "Rifle", "warren": "Burrow",
@@ -263,7 +263,7 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 		# an upgraded copy shows the stats it plays with: its own upgrade's, or
 		# the multiplier's
 		d = DDCard.upgraded(kind)
-		attacks = attacks_of(kind, d) if DDCard.has_own_upgrade(kind) else _scaled_attacks(attacks, DDCard.UPGRADE_MULT)
+		attacks = upgraded_attacks(kind)
 	# the border and the panel
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = _c(trim)
@@ -644,7 +644,7 @@ static func traits_of(kind: String) -> Array:
 		out.append(["regen", ""])
 	if (d.has("roll") and kind != "snowball") or d.has("charge"):
 		out.append(["charge", ""])
-	if d.has("charge"):
+	if (d.get("charge", {}) as Dictionary).has("lance"):
 		out.append(["pierce", ""])
 	if d.has("guard") or d.has("curl") or d.has("shield"):
 		out.append(["shield", ""])
@@ -672,13 +672,39 @@ static func traits_of(kind: String) -> Array:
 	return out
 
 
-## The attack rows with every damage figure times m (an upgraded copy).
+## An upgraded copy's attack rows.
+static func upgraded_attacks(kind: String) -> Array:
+	if DDCard.has_own_upgrade(kind):
+		return attacks_of(kind, DDCard.upgraded(kind))
+	var rows: Array = _scaled_attacks(attacks_of(kind), DDCard.UPGRADE_MULT)
+	var better: Dictionary = DDCard.get_card(kind).get("upgraded_payload", {})
+	if better.has("burn") and not rows.is_empty():
+		rows[0][2] = int(better["burn"])
+	return rows
+
+
+## The figures in a row's small print that rise with an upgrade: any burn
+## ("+10 burn", "30 burn splash") and Fu's kick ("kick 26").
+static var _note_figure := RegEx.create_from_string("\\d+(?= burn)|(?<=kick )\\d+")
+
+
+## The attack rows with every damage figure times m (an upgraded copy), the
+## ones in the small print included (_note_figure).
 static func _scaled_attacks(rows: Array, m: float) -> Array:
 	var out: Array = []
 	for a in rows:
 		var row: Array = (a as Array).duplicate()
 		if row.size() > 2 and (row[2] is int or row[2] is float):
 			row[2] = int(round(float(row[2]) * m))
+		if row.size() > 3:
+			var note := String(row[3])
+			var found: Array = _note_figure.search_all(note)
+			# from the right, so the places further left still hold
+			found.reverse()
+			for f in found:
+				var raised := str(int(round(float(f.get_string()) * m)))
+				note = note.substr(0, f.get_start()) + raised + note.substr(f.get_end())
+			row[3] = note
 		out.append(row)
 	return out
 
@@ -700,6 +726,10 @@ static func attacks_of(kind: String, data: Dictionary = {}) -> Array:
 	if sum_cfg.has("unit") and dmg <= 0:
 		return [["special", nm, 0, _summon_note(sum_cfg)]]
 	if dmg <= 0:
+		var fire: Dictionary = d.get("payload", {})
+		if d.has("shoots") and fire.has("burn"):
+			# a shot that is all burn (the Magma Whelp's feathers)
+			return [["ranged", nm, int(fire["burn"]), "burn, no impact, every %.1f s" % float(d["interval"])]]
 		return []
 	var reach := float(d.get("reach", 0.0))
 	var ranged: bool = d.has("shoots") or d.has("spread") or bool(d.get("beam", false)) or reach >= 2.6
@@ -741,6 +771,24 @@ static func attacks_of(kind: String, data: Dictionary = {}) -> Array:
 		var gc: Dictionary = d["gulp"]
 		return [["melee", nm, dmg, "every %.1f s" % float(d.get("interval", 1.0))],
 			["special", "Devour", 0, "a troop under %d HP: flung up and swallowed, +%d HP" % [int(gc["below"]), int(gc["heal"])]]]
+	if d.has("ride"):
+		# the Shelled Nessie: the beam, the flippers under a melee rider, her back
+		var rc: Dictionary = d["ride"]
+		var fl: Dictionary = rc["flippers"]
+		return [["ranged", nm, dmg, note2],
+			["melee", "Flipper Slap", int(fl["dmg"]), "with a melee rider, every %.1f s" % float(fl["interval"])],
+			["special", "Shellback", 0, "a friend within %.1f tiles rides, takes her hits" % float(rc["near"])]]
+	var ch: Dictionary = d.get("charge", {})
+	if ch.has("hit_mult"):
+		# the Dolphin: the charged blow, then the plain one
+		return [["melee", "Charging Ram", int(round(float(dmg) * float(ch["hit_mult"]))),
+				"after %.0f s swimming: %.1fx speed, first hit" % [float(ch["delay"]), float(ch["speed_mult"])]],
+			["melee", nm, dmg, "every %.1f s after it" % float(d.get("interval", 1.0))]]
+	var shot: Dictionary = d.get("payload", {})
+	if shot.has("wet_mult"):
+		# the Scuba Spearman: on land, and on anything in water
+		return [["ranged", nm, dmg, "%.1f tiles, %.1f s to reel it in" % [reach, float(d["interval"])]],
+			["ranged", "In the Water", int(round(float(dmg) * float(shot["wet_mult"]))), "on a target in water"]]
 	if d.has("ram"):
 		return [["special", "Ram", int((d["ram"] as Dictionary)["dmg"]), "first hit on each building"],
 			["melee", nm, dmg, "every %.1f s after the ram" % float(d.get("interval", 1.0))]]

@@ -2118,7 +2118,8 @@ func separate_units() -> void:
 	rad.resize(n)
 	# bit 1: takes part, 2: stationary, 4: frog in mid-leap, 8: flying,
 	# 16: a water troop, 32: a ground troop up on a bridge or a pier (a water
-	# troop passes under it), 64: a water troop on the move in a channel
+	# troop passes under it), 64: a water troop on the move in a channel,
+	# 128: a water troop that slips past others (the Dolphin)
 	var flag := PackedByteArray()
 	flag.resize(n)
 	var max_r := 0.0
@@ -2130,12 +2131,19 @@ func separate_units() -> void:
 		var fl := 1
 		if u.get("stationary") == true:
 			fl |= 2
-		if u.get("frog_leaping") == true or u.get("swallowed") == true:
+		if u.get("frog_leaping") == true or u.get("swallowed") == true or u.get("riding") == true:
 			fl |= 4
 		if bool(u.get("flying")):
 			fl |= 8
 		elif wet:
 			if u.get("swimmer") == true:
+				fl |= 16
+				if u.get("slips") == true:
+					fl |= 128
+				if u.get("moved_this_frame") == true and terrain.in_channel(u.position):
+					fl |= 64
+			elif u.get("amphibian") == true and in_water(u):
+				# swimming, he is a water troop
 				fl |= 16
 				if u.get("moved_this_frame") == true and terrain.in_channel(u.position):
 					fl |= 64
@@ -2160,6 +2168,17 @@ func separate_units() -> void:
 				continue
 			if (fa & 8) != (fb & 8):
 				continue
+			if (fa | fb) & 16 != 0 and (fa | fb) & 2 != 0:
+				# a water troop against a building: a one-tile channel has no way
+				# round one standing in it, so it slips past
+				continue
+			if (fa | fb) & 128 != 0 and fa & fb & 16 != 0:
+				# a Dolphin slips past the other water troops as well, and past
+				# another Dolphin of the other side or coming the other way (two
+				# going the same way keep in file)
+				if fa & fb & 128 == 0 or int(units[i].team) != int(units[j].team) \
+						or (units[i].move_dir as Vector2).dot(units[j].move_dir) < -0.5:
+					continue
 			var pa: Vector2 = pos[i]
 			var pb: Vector2 = pos[j]
 			if absf(pb.x - pa.x) > reach_px or absf(pb.y - pa.y) > reach_px:
@@ -2185,6 +2204,10 @@ func separate_units() -> void:
 					pos[g] = _shove_off_channel(pos[g], overlap * 2.0)
 					moved[g] = 1
 					continue
+				if (fa | fb) & 128 != 0 and int(units[i].team) == int(units[j].team):
+					# nor do its own side's ground troops hold a Dolphin up (wading
+					# the flood at an island's corner they pinned it there)
+					continue
 			if fb & 2 != 0:
 				pos[i] = pa - dir * overlap * 2.0
 				moved[i] = 1
@@ -2203,6 +2226,9 @@ func separate_units() -> void:
 ## A ground troop in a channel, moved `px` sideways toward the nearer bank (the
 ## outer bank, toward the board's edge, when it stands on the middle line).
 func _shove_off_channel(p: Vector2, px: float) -> Vector2:
+	var bank: Vector2 = terrain.ruin_bank(p)
+	if bank != Vector2.ZERO:
+		return p + bank * maxf(px, 1.0)
 	var mid: float = terrain.channel_mid(p)
 	if mid < 0.0:
 		return p
@@ -2287,6 +2313,27 @@ var terrain = TERRAIN.new()
 var ripples: Array = []
 
 
+## Whether a body is in the water, for what hits harder there (the Scuba
+## Spearman): a water troop in its water (under a bridge too), him while he
+## swims, anyone or any building in the flood's wading water or the river.
+## Never a flyer or a tower, nor what is up on a deck or a pier; a channel is
+## dry going for ground troops, as ever.
+func in_water(body: Node) -> bool:
+	if not terrain.active or body == null or not is_instance_valid(body):
+		return false
+	if body.get("flying") == true or body.is_tower():
+		return false
+	var at: Vector2 = body.position
+	if body.get("swimmer") == true:
+		return terrain.swim_ok(at)
+	if on_bridge_deck(at) or terrain.on_pier(at):
+		return false
+	if body.get("amphibian") == true:
+		return body.get("riding") != true and terrain.swim_ok(at)
+	var row: int = tile_of(at).y
+	return terrain.wading(at) or (row >= RIVER_TOP and row <= RIVER_BOTTOM)
+
+
 func spawn_ripple(at: Vector2) -> void:
 	ripples.append([at, clock])
 ## true once an elite has taken the enemy side (its half goes plain)
@@ -2323,6 +2370,9 @@ func apply_terrain() -> void:
 		var cols: Array = TERRAIN.side_tower_cols(String(terrain.style[team]))
 		var left: bool = col_f(tw.position) < float(GRID_W) * 0.5
 		tw.position = tile_center(float(cols[0] if left else cols[1]), 6.0 if team == 1 else 24.0)
+		if tw.dead:
+			# a tower already down keeps the way it opened
+			terrain.tower_fell(team, roundf(col_f(tw.position)))
 	queue_redraw()
 
 
@@ -2643,6 +2693,9 @@ func is_doomed(t: Node) -> bool:
 		return true
 	if t.get("incoming") == null:
 		return false
+	if t is DDUnit and t.ferry != null and t.ferry.carrying():
+		# what is on the way is the rider's to take
+		return false
 	return float(t.incoming) >= float(t.get("hp"))
 
 
@@ -2812,11 +2865,13 @@ const BOULDER_DIRECTIONS := 16
 const BOULDER_RUNUP := 2.5
 
 
-func spawn_boulder(from: Vector2, dir: Vector2, team: int) -> void:
+## `mult`: an upgraded Idol's boulder hits that much harder.
+func spawn_boulder(from: Vector2, dir: Vector2, team: int, mult: float = 1.0) -> void:
 	var b := DDBoulder.new()
 	var snap := snap_direction(dir)
 	# it breaks loose 2.5 tiles behind the idol so it rolls through the spot
 	b.setup(self, snap, team, 1.0, from)
+	b.dmg *= mult
 	b.position = from - snap * BOULDER_RUNUP * TILE
 	add_child(b)
 
@@ -3555,7 +3610,15 @@ func spawn_troop(kind: String, team: int, world: Vector2, single: bool = false) 
 			b.hp = lead_hp
 			b.bird_lead = true
 			b.radius_t = float(data["radius"]) * 1.3
-		b.position = snapped + Vector2(float(off[0]) * xdir, float(off[1]) * ydir) * TILE
+		var place := Vector2(float(off[0]) * xdir, float(off[1]) * ydir) * TILE
+		if b.swimmer and terrain.swim_ok(snapped):
+			# a shoal lands in the water: a place on land comes in toward the
+			# middle until it is wet (its own spot still: no two share a line in)
+			for shrink in 6:
+				if terrain.swim_ok(snapped + place):
+					break
+				place *= 0.75
+		b.position = snapped + place
 		units.append(b)
 		roster_ver += 1
 		add_child(b)
@@ -3729,9 +3792,10 @@ func on_tower_destroyed(tower: Node) -> void:
 		banner_timer = 999.0
 		_match_ended()
 		return
-	# the jelly's side tower down: a bridge from its ruin to the commander
-	if tower is DDTower and terrain.style[owner_team] == TERRAIN.FLOOD:
-		terrain.add_ruin_bridge(owner_team, roundf(col_f(tower.position)))
+	# a side tower down: the way from its ruin to the commander opens, a bridge
+	# over the jelly's flood, a channel on every other half
+	if tower is DDTower and not bool(tower.crown):
+		terrain.tower_fell(owner_team, roundf(col_f(tower.position)))
 	# sudden death: the next tower to fall loses the match for its owner (an
 	# elite fight is only ever ended by the commander or the boss)
 	if phase == Phase.SUDDEN and not elite_fight and not match_over:

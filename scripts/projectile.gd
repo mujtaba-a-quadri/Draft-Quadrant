@@ -53,6 +53,9 @@ var knock_tiles := 0.0
 var arc_tiles := 0.0
 var tower_mult := 1.0
 var spell_blast := false
+## The Scuba Spearman's spear: x this on a target in water. A shot with it
+## follows the body it was fired at and hits that or nothing.
+var wet_mult := 0.0
 
 
 func setup(a: Node2D, f: Vector2, t: Vector2, tm: int, dm: float, sp: float, k: String,
@@ -69,6 +72,9 @@ func setup(a: Node2D, f: Vector2, t: Vector2, tm: int, dm: float, sp: float, k: 
 	arc_tiles = float(payload.get("arc", 0.0))
 	tower_mult = float(payload.get("tower_mult", 1.0))
 	spell_blast = bool(payload.get("spell", false))
+	wet_mult = float(payload.get("wet_mult", 0.0))
+	if wet_mult > 0.0:
+		seek = target_n
 	area = a
 	from = f
 	to = t
@@ -159,7 +165,10 @@ func _travel_out(delta: float) -> void:
 					# credit the shooter, not the bolt: a hedgehog's quills need to
 					# know who to poke back at
 					var src: Node = owner_node if is_instance_valid(owner_node) else null
-					target_node.take_damage(dmg, position, src)
+					var amount := dmg
+					if wet_mult > 0.0 and area.in_water(target_node):
+						amount *= wet_mult
+					target_node.take_damage(amount, position, src)
 				if stun > 0.0 and target_node.get("stunned") != null:
 					target_node.stunned = maxf(float(target_node.stunned), stun)
 				if burn > 0.0 and target_node.has_method("apply_burn"):
@@ -171,7 +180,7 @@ func _travel_out(delta: float) -> void:
 	elif pierce:
 		_pierce_hits()
 	if f >= 1.0:
-		if target_node == null and not pierce:
+		if target_node == null and not pierce and wet_mult <= 0.0:
 			_impact()
 		_finish_out()
 
@@ -182,6 +191,9 @@ func _finish_out() -> void:
 		from = position
 		travel = 0.0
 	else:
+		if kind == "harpoon" and is_instance_valid(owner_node):
+			# reeled back in from here (picture only)
+			owner_node.spear_landed(position)
 		done = true
 		queue_free()
 
@@ -299,6 +311,12 @@ func _draw() -> void:
 	if kind == "aphid":
 		draw_circle(Vector2.ZERO, 3.6, Color(0.96, 0.86, 0.52))
 		draw_circle(Vector2.ZERO, 1.9, Color(0.76, 0.46, 0.16))
+		return
+	if kind == "harpoon":
+		# the Scuba Spearman's spear, paying out its line behind it
+		if is_instance_valid(owner_node):
+			draw_line(owner_node.speargun_muzzle() - position, Vector2.ZERO, DDArt.SPEAR_LINE, 1.2, true)
+		DDArt.gun_spear(self, Vector2.ZERO, (to - from).angle())
 		return
 	if kind == "dart":
 		draw_line(Vector2(-7, 0), Vector2(7, 0), Color(0.55, 0.42, 0.2), 2.0, true)

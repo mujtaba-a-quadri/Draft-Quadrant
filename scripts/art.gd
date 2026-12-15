@@ -125,6 +125,16 @@ static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: f
 			culverin_goblin(ci, r * 0.95, facing, t, {}, ink_col)
 		"mantisshrimp":
 			mantis_shrimp(ci, r * 1.1, facing, t, {}, ink_col)
+		"groupers":
+			grouper(ci, r, facing, t, {}, ink_col)
+		"scuba":
+			scuba(ci, r * 0.95, facing, t, {}, ink_col)
+		"dolphin":
+			# mid-jump, as it is known
+			dolphin(ci, r * 0.95, facing, t, {"air": 0.28, "charge": 1.0}, ink_col)
+		"nessie":
+			# humps to snout she is long: a size down to keep her in the art box
+			nessie(ci, r * 0.85, facing, t, {}, ink_col)
 		"shrimp":
 			# long and low: a size up so it fills the card's art box
 			pistol_shrimp(ci, r * 1.25, facing, t, {}, ink_col)
@@ -1470,7 +1480,8 @@ static func poison_badge(ci: CanvasItem, at: Vector2, amount: float, left: float
 	var purple := Color(0.62, 0.3, 0.85)
 	ci.draw_circle(at, 8.0, Color(0.12, 0.08, 0.16, 0.9))
 	ci.draw_arc(at, 8.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(1.0 - left, 0.0, 1.0), 20, purple, 2.2, true)
-	ci.draw_string(ThemeDB.fallback_font, at + Vector2(-8.0, 4.0), "%d" % int(amount),
+	# rounded, as the card rounds an upgraded copy's (12.5: 13)
+	ci.draw_string(ThemeDB.fallback_font, at + Vector2(-8.0, 4.0), "%d" % roundi(amount),
 		HORIZONTAL_ALIGNMENT_CENTER, 16.0, 10, Color(0.86, 0.7, 1.0))
 
 
@@ -3082,6 +3093,385 @@ static func pistol_shrimp(ci: CanvasItem, r: float, facing: float, t: float, pos
 		for i in 3:
 			var y: float = -0.25 + 0.25 * float(i)
 			ci.draw_line(P.call(1.7, y), P.call(2.1, y), Color(1, 1, 1, 0.55), maxf(1.0, r * 0.06), true)
+	ink = keep
+
+
+## Where a rider's feet go on the Shelled Nessie: this far above her middle.
+static func nessie_seat(r: float) -> float:
+	return r * 0.5
+
+
+## Where the Shelled Nessie's beam leaves her mouth.
+static func nessie_mouth(r: float, facing: float) -> Vector2:
+	var f := facing if absf(facing) > 0.01 else 1.0
+	return Vector2(1.5 * f * r, -0.93 * r)
+
+
+## The Shelled Nessie, side view at the waterline: the loch's long-necked
+## shape, olive with a cream throat and a ragged weed mane, two humps of tail
+## breaking the surface behind, a low mossy terrapin shell to sit on, and a sea
+## lion's front flippers: long brown leather, wide at the wrist, the digits
+## ridged through and the little nails set back from the edge.
+## pose: "swim" rows the flippers, "rear" 0..1 lifts them for a slap, "slap"
+## 1..0 is what is left of one landing, "beam" 1..0 of a shot.
+static func nessie(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var hide := Color(0.4, 0.53, 0.33)
+	var hide_dark := Color(0.28, 0.39, 0.25)
+	var throat := Color(0.89, 0.86, 0.64)
+	var shell := Color(0.43, 0.31, 0.2)
+	var scute := Color(0.58, 0.44, 0.26)
+	var moss := Color(0.45, 0.66, 0.24)
+	var foam := Color(0.86, 0.96, 1.0, 0.7)
+	var swim: bool = bool(pose.get("swim", false))
+	var rear: float = clampf(float(pose.get("rear", 0.0)), 0.0, 1.0)
+	var slap: float = clampf(float(pose.get("slap", 0.0)), 0.0, 1.0)
+	var shot: float = clampf(float(pose.get("beam", 0.0)), 0.0, 1.0)
+	var row: float = sin(t * 5.0) if swim else 0.2 * sin(t * 1.6)
+	var thin: float = maxf(1.0, r * 0.045)
+
+	# the two humps of her tail, rolling, and the tip
+	var roll: float = sin(t * 2.6) * 0.06
+	for h in [[-1.55, 0.2, 0.3 - roll], [-1.12, 0.24, 0.42 + roll]]:
+		var hump := PackedVector2Array()
+		for i in 9:
+			var a: float = PI + PI * float(i) / 8.0
+			hump.append(P.call(float(h[0]) + cos(a) * float(h[1]), 0.38 + sin(a) * float(h[2])))
+		poly(ci, hump, hide_dark, 1.8)
+	poly(ci, PackedVector2Array([P.call(-1.74, 0.36), P.call(-2.0, 0.1 + roll), P.call(-1.84, 0.4)]), hide_dark, 1.4)
+
+	# the far flipper, behind everything of her body
+	_sea_lion_flipper(ci, Vector2(0.5, 0.16), r * 0.85, f, -row, rear, slap, Color(0.3, 0.21, 0.17))
+	# the small hind flipper, trailing
+	poly(ci, PackedVector2Array([P.call(-0.55, 0.3), P.call(-1.0, 0.62 + 0.05 * row), P.call(-0.84, 0.7), P.call(-0.36, 0.45)]), hide_dark, 1.6)
+
+	# the belly under the shell's rim
+	ellipse(ci, P.call(0.05, 0.2), r * 0.9, r * 0.38, hide, 2.0)
+
+	# the neck: an S up out of the chest, swaying, drawn back as she rears
+	var sway: float = sin(t * 1.8) * 0.03 - 0.1 * rear
+	var head := Vector2(1.12 + sway, -0.96)
+	poly(ci, PackedVector2Array([P.call(0.45, -0.05), P.call(0.72, -0.2), P.call(0.8, -0.42), P.call(0.76 + sway * 0.5, -0.64),
+		P.call(head.x - 0.22, head.y - 0.04), P.call(head.x + 0.08, head.y + 0.12), P.call(1.02 + sway * 0.5, -0.6),
+		P.call(1.12, -0.34), P.call(1.02, 0.1), P.call(0.72, 0.34)]), hide, 2.0)
+	ci.draw_polyline(PackedVector2Array([P.call(head.x + 0.02, head.y + 0.16), P.call(0.96 + sway * 0.5, -0.6),
+		P.call(1.04, -0.32), P.call(0.94, 0.06), P.call(0.72, 0.26)]), throat, r * 0.12, true)
+	# the weed mane down the back of it
+	for i in 4:
+		var my: float = -0.9 + 0.19 * float(i)
+		var mx: float = [0.92, 0.82, 0.8, 0.78][i] + sway * (1.0 - 0.25 * float(i))
+		var hang: float = sin(t * 2.2 + float(i)) * 0.04
+		poly(ci, PackedVector2Array([P.call(mx + 0.06, my - 0.04), P.call(mx - 0.22, my + 0.04 + hang), P.call(mx + 0.02, my + 0.1)]), moss, 1.2)
+
+	# the head: long and flat, a small kind eye, the jaw dropping for the beam
+	var gape: float = 0.16 * shot
+	poly(ci, PackedVector2Array([P.call(head.x - 0.1, head.y + 0.02), P.call(head.x + 0.4, head.y + 0.02 + gape),
+		P.call(head.x + 0.34, head.y + 0.11 + gape), P.call(head.x - 0.04, head.y + 0.15)]), throat, 1.5)
+	poly(ci, PackedVector2Array([P.call(head.x - 0.26, head.y - 0.04), P.call(head.x - 0.12, head.y - 0.2),
+		P.call(head.x + 0.12, head.y - 0.2), P.call(head.x + 0.42, head.y - 0.1), P.call(head.x + 0.46, head.y),
+		P.call(head.x + 0.1, head.y + 0.04), P.call(head.x - 0.16, head.y + 0.07)]), hide, 1.8)
+	ci.draw_circle(P.call(head.x + 0.02, head.y - 0.09), r * 0.075, Color(0.09, 0.08, 0.08))
+	ci.draw_circle(P.call(head.x + 0.04, head.y - 0.12), r * 0.028, Color(1, 1, 1))
+	ci.draw_circle(P.call(head.x + 0.37, head.y - 0.07), r * 0.03, hide_dark)
+	if shot > 0.0:
+		ci.draw_circle(P.call(head.x + 0.4, head.y + 0.03), r * 0.16 * shot, Color(0.55, 0.86, 1.0, 0.85))
+
+	# the shell: low and broad, flat enough on top to stand on
+	var dome := PackedVector2Array([P.call(-0.92, 0.16), P.call(-0.86, -0.14), P.call(-0.62, -0.4), P.call(-0.3, -0.53),
+		P.call(0.18, -0.54), P.call(0.5, -0.4), P.call(0.72, -0.14), P.call(0.78, 0.14), P.call(0.0, 0.24)])
+	poly(ci, dome, shell, 2.2)
+	for sc in [[-0.5, -0.17, 0.22], [-0.04, -0.25, 0.26], [0.42, -0.16, 0.2]]:
+		var plate := PackedVector2Array()
+		for i in 6:
+			var a: float = TAU * float(i) / 6.0
+			plate.append(P.call(float(sc[0]) + cos(a) * float(sc[2]), float(sc[1]) + sin(a) * float(sc[2]) * 0.85))
+		poly(ci, plate, scute, 1.2)
+		ci.draw_arc(P.call(float(sc[0]), float(sc[1])), r * float(sc[2]) * 0.45, 0.0, TAU, 10, shell, thin, true)
+	# the rim, and moss along the top
+	ci.draw_polyline(PackedVector2Array([P.call(-0.9, 0.1), P.call(-0.45, 0.15), P.call(0.1, 0.17), P.call(0.74, 0.08)]), scute, r * 0.09, true)
+	for m in [[-0.62, -0.35, 0.09], [-0.3, -0.48, 0.11], [0.2, -0.49, 0.08], [-0.78, -0.1, 0.06]]:
+		ci.draw_circle(P.call(float(m[0]), float(m[1])), r * float(m[2]), moss)
+
+	# the water round her
+	for i in 3:
+		var fx: float = -0.8 + 0.7 * float(i) + sin(t * 2.0 + float(i)) * 0.05
+		ci.draw_line(P.call(fx - 0.22, 0.54), P.call(fx + 0.14, 0.56), foam, thin, true)
+	if swim:
+		ci.draw_polyline(PackedVector2Array([P.call(1.0, 0.5), P.call(1.24, 0.36), P.call(1.36, 0.46)]), foam, thin * 1.5, true)
+
+	# the near flipper last, over the rim
+	_sea_lion_flipper(ci, Vector2(0.52, 0.12), r, f, row, rear, slap, Color(0.42, 0.29, 0.22))
+	if slap > 0.0:
+		# the smack of it on the water
+		var hit: Vector2 = P.call(1.35, 0.62)
+		for i in 5:
+			var a: float = -PI * (0.15 + 0.175 * float(i))
+			var d := Vector2(cos(a), sin(a)) * r
+			ci.draw_line(hit + d * 0.15, hit + d * (0.25 + 0.4 * (1.0 - slap)), Color(0.86, 0.96, 1.0, slap), thin * 1.5, true)
+	ink = keep
+
+
+## One of the Nessie's front flippers, hung from `shoulder` (in her radii).
+## Resting it is propped down and back as a sea lion stands on it; "rear" lifts
+## it up and forward, "slap" has it flat out in front where it landed.
+static func _sea_lion_flipper(ci: CanvasItem, shoulder: Vector2, r: float, f: float, row: float, rear: float,
+		slap: float, col: Color) -> void:
+	# angle of the blade: 0 is straight ahead, PI/2 straight down
+	var ang: float = lerpf(1.75 + 0.35 * row, -0.75, rear)
+	if slap > 0.0:
+		ang = lerpf(ang, 0.5, slap)
+	var at := Vector2(shoulder.x * f, shoulder.y) * r
+	# the blade, root to tip along x, the trailing edge scalloped between digits
+	var pts := [Vector2(0.0, -0.13), Vector2(0.3, -0.2), Vector2(0.55, -0.17), Vector2(0.86, -0.04), Vector2(1.0, 0.1),
+		Vector2(0.84, 0.12), Vector2(0.78, 0.2), Vector2(0.64, 0.17), Vector2(0.54, 0.25), Vector2(0.4, 0.18),
+		Vector2(0.26, 0.2), Vector2(0.0, 0.11)]
+	var blade := PackedVector2Array()
+	for p in pts:
+		var q: Vector2 = (p as Vector2).rotated(ang)
+		blade.append(at + Vector2(q.x * f, q.y) * r)
+	poly(ci, blade, col, 1.8)
+	for k in [4, 6, 8]:
+		var wrist: Vector2 = Vector2(0.3, -0.04).rotated(ang)
+		var from: Vector2 = at + Vector2(wrist.x * f, wrist.y) * r
+		var nail: Vector2 = from.lerp(blade[k], 0.75)
+		ci.draw_line(from, nail, col.darkened(0.35), maxf(1.0, r * 0.045), true)
+		ci.draw_circle(nail, maxf(0.8, r * 0.035), Color(0.9, 0.84, 0.72))
+
+
+## The Dolphin, side view: a bottlenose, slate along the back and cream below,
+## the short beak with its long mouth line, a swept-back fin, the flukes beating.
+## pose: "swim", "charge" 0..1 (stretched out, wake lines behind), "air" 0..1
+## through a jump (nose up, over, nose down; -1 in the water), "ram" 1..0 of a
+## blow (the head driven on).
+static func dolphin(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var back := Color(0.36, 0.46, 0.56)
+	var back_dark := Color(0.26, 0.34, 0.44)
+	var belly := Color(0.93, 0.9, 0.84)
+	var foam := Color(0.86, 0.96, 1.0, 0.75)
+	var swim: bool = bool(pose.get("swim", false))
+	var charge: float = clampf(float(pose.get("charge", 0.0)), 0.0, 1.0)
+	var air: float = float(pose.get("air", -1.0))
+	var ram: float = clampf(float(pose.get("ram", 0.0)), 0.0, 1.0)
+	var beat: float = sin(t * (8.0 + 5.0 * charge)) if swim or air >= 0.0 else 0.3 * sin(t * 2.0)
+	# the whole body turns through a jump
+	var pitch: float = -0.8 * cos(PI * air) if air >= 0.0 else 0.04 * sin(t * 4.0)
+	var long: float = 1.0 + 0.08 * charge
+	var B := func(x: float, y: float) -> Vector2:
+		var q := Vector2(x * long + 0.15 * ram, y).rotated(pitch)
+		return Vector2(q.x * f, q.y) * r
+	var thin: float = maxf(1.0, r * 0.045)
+	var tail: float = 0.12 * beat
+	# the flukes
+	poly(ci, PackedVector2Array([B.call(-0.98, tail), B.call(-1.3, tail - 0.28), B.call(-1.2, tail + 0.02),
+		B.call(-1.32, tail + 0.24)]), back_dark, 1.6)
+	# the fin on the back
+	poly(ci, PackedVector2Array([B.call(0.16, -0.3), B.call(-0.04, -0.58), B.call(-0.3, -0.7), B.call(-0.2, -0.46),
+		B.call(-0.3, -0.26)]), back_dark, 1.8)
+	# the body: beak, melon, the arch of the back, down to the narrow tail stock
+	poly(ci, PackedVector2Array([B.call(1.24, 0.06), B.call(0.98, -0.02), B.call(0.88, -0.2), B.call(0.62, -0.31),
+		B.call(0.2, -0.36), B.call(-0.3, -0.29), B.call(-0.72, -0.12 + tail * 0.4), B.call(-1.05, tail - 0.04),
+		B.call(-1.05, tail + 0.06), B.call(-0.7, 0.12 + tail * 0.4), B.call(-0.2, 0.31), B.call(0.36, 0.34),
+		B.call(0.8, 0.26), B.call(1.0, 0.17), B.call(1.22, 0.14)]), back, 2.0)
+	poly(ci, PackedVector2Array([B.call(1.18, 0.12), B.call(0.86, 0.1), B.call(0.4, 0.1), B.call(-0.1, 0.12),
+		B.call(-0.6, 0.1 + tail * 0.4), B.call(-0.2, 0.27), B.call(0.36, 0.3), B.call(0.8, 0.22)]), belly, 0.0)
+	# the mouth line, curling up at the back; the eye
+	ci.draw_polyline(PackedVector2Array([B.call(1.22, 0.1), B.call(0.92, 0.1), B.call(0.76, 0.04)]), back_dark, thin, true)
+	ci.draw_circle(B.call(0.68, -0.06), r * 0.07, Color(0.08, 0.08, 0.1))
+	ci.draw_circle(B.call(0.7, -0.08), r * 0.026, Color(1, 1, 1))
+	# the flipper
+	poly(ci, PackedVector2Array([B.call(0.42, 0.18), B.call(0.12, 0.54 + 0.06 * beat), B.call(0.04, 0.5 + 0.06 * beat),
+		B.call(0.16, 0.2)]), back_dark, 1.5)
+	if air < 0.0:
+		# half under: the waterline along it, and the wake of a charge
+		for i in 3:
+			var x: float = -0.7 + 0.65 * float(i) + 0.05 * sin(t * 3.0 + float(i))
+			ci.draw_line(Vector2((x - 0.2) * f, 0.34) * r, Vector2((x + 0.14) * f, 0.36) * r, foam, thin * 1.4, true)
+		if charge > 0.0:
+			for i in 3:
+				var y: float = -0.2 + 0.24 * float(i)
+				ci.draw_line(Vector2(-1.4 * f, y) * r, Vector2((-1.7 - 0.2 * sin(t * 18.0 + float(i))) * f, y) * r,
+					Color(foam, foam.a * charge), thin * 1.4, true)
+	else:
+		# drops streaming off it
+		for i in 4:
+			var k: float = fmod(t * 2.4 + float(i) * 0.25, 1.0)
+			var from: Vector2 = B.call(-0.8 + 0.4 * float(i), 0.3)
+			ci.draw_circle(from + Vector2(-0.2 * f, 0.6) * r * k, r * 0.055 * (1.0 - k), foam)
+	ink = keep
+
+
+## A splash on the water, k 0..1 through it: a ring opening and drops thrown up.
+static func water_splash(ci: CanvasItem, at: Vector2, r: float, k: float) -> void:
+	var col := Color(0.86, 0.96, 1.0, 0.9 * (1.0 - k))
+	var w: float = maxf(1.0, r * 0.1)
+	var ring := PackedVector2Array()
+	for i in 17:
+		var a: float = TAU * float(i) / 16.0
+		ring.append(at + Vector2(cos(a), sin(a) * 0.42) * r * (0.4 + 0.9 * k))
+	ci.draw_polyline(ring, col, w, true)
+	for i in 5:
+		var side: float = float(i) - 2.0
+		var rise: float = r * (1.4 - 0.2 * absf(side)) * 4.0 * k * (1.0 - k)
+		ci.draw_circle(at + Vector2(side * r * (0.2 + 0.3 * k), -rise), w, col)
+
+
+## A Grouper, side view: a deep, stout fish that is mostly head, sand and brown
+## in blotches, the big downturned mouth with its heavy lip and jutting lower
+## jaw, a spiny back fin, a round tail.
+## pose: "swim" beats the tail, "bite" 1..0 of a bite (the mouth agape).
+static func grouper(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var sand := Color(0.8, 0.68, 0.48)
+	var blotch := Color(0.5, 0.37, 0.26)
+	var fin := Color(0.6, 0.45, 0.3)
+	var lip := Color(0.88, 0.62, 0.5)
+	var swim: bool = bool(pose.get("swim", false))
+	var gape: float = 0.1 + 0.3 * clampf(float(pose.get("bite", 0.0)), 0.0, 1.0)
+	var beat: float = sin(t * 11.0) * 0.16 if swim else sin(t * 2.5) * 0.05
+	var w: float = minf(1.8, maxf(1.0, r * 0.16))
+	# tail, round
+	poly(ci, PackedVector2Array([P.call(-0.72, 0.0), P.call(-1.12, -0.34 + beat), P.call(-1.28, -0.12 + beat),
+		P.call(-1.28, 0.14 + beat), P.call(-1.1, 0.36 + beat)]), fin, w)
+	# the spiny back fin
+	poly(ci, PackedVector2Array([P.call(0.4, -0.42), P.call(0.22, -0.74), P.call(0.12, -0.52), P.call(-0.06, -0.78),
+		P.call(-0.18, -0.54), P.call(-0.38, -0.72), P.call(-0.6, -0.26)]), fin, w)
+	# the body: the forehead sloping to the mouth, the deep belly
+	poly(ci, PackedVector2Array([P.call(1.0, -0.06), P.call(0.72, -0.38), P.call(0.3, -0.54), P.call(-0.2, -0.5),
+		P.call(-0.62, -0.28), P.call(-0.82, -0.06), P.call(-0.8, 0.14), P.call(-0.4, 0.38), P.call(0.1, 0.48),
+		P.call(0.6, 0.4), P.call(0.82, 0.22)]), sand, w)
+	for b in [[-0.45, -0.18, 0.15], [-0.1, -0.3, 0.14], [0.22, -0.28, 0.1], [-0.2, 0.1, 0.13], [-0.56, 0.1, 0.09]]:
+		ci.draw_circle(P.call(float(b[0]), float(b[1])), r * float(b[2]), blotch)
+	# the mouth: dark inside, the lip over it, the jaw jutting under
+	poly(ci, PackedVector2Array([P.call(0.56, 0.12), P.call(1.0, -0.04), P.call(1.06, 0.06 + gape)]), Color(0.3, 0.12, 0.12), 0.0)
+	ci.draw_line(P.call(0.56, 0.12), P.call(1.02, -0.06), lip, maxf(1.2, r * 0.13), true)
+	ci.draw_line(P.call(0.56, 0.14), P.call(1.12, 0.06 + gape), lip.darkened(0.15), maxf(1.2, r * 0.13), true)
+	# the pectoral fin, and the eye high on the head
+	poly(ci, PackedVector2Array([P.call(0.24, 0.14), P.call(-0.14, 0.06 - beat * 0.5), P.call(-0.08, 0.3)]), fin, w * 0.7)
+	ci.draw_circle(P.call(0.6, -0.22), r * 0.14, Color(0.98, 0.85, 0.4))
+	ci.draw_circle(P.call(0.63, -0.22), r * 0.075, Color(0.08, 0.07, 0.07))
+	ink = keep
+
+
+const SPEAR_LINE := Color(0.96, 0.96, 0.86, 0.9)
+
+
+## The speargun's spear, point at `tip`, flying along `ang`.
+static func gun_spear(ci: CanvasItem, tip: Vector2, ang: float) -> void:
+	var d := Vector2.from_angle(ang)
+	var n := d.orthogonal()
+	ci.draw_line(tip - d * 20.0, tip, OUTLINE, 3.6, true)
+	ci.draw_line(tip - d * 20.0, tip, Color(0.82, 0.85, 0.9), 1.8, true)
+	ci.draw_colored_polygon(PackedVector2Array([tip + d * 4.0, tip - d * 4.0 + n * 3.0, tip - d * 4.0 - n * 3.0]),
+		Color(0.92, 0.94, 0.97))
+
+
+## Where the Scuba Spearman's line leaves his gun.
+static func scuba_muzzle(r: float, facing: float, swimming: bool) -> Vector2:
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var v := Vector2(1.22, 0.1) if swimming else Vector2(1.1, -0.08)
+	return Vector2(v.x * f, v.y) * r
+
+
+## The Scuba Spearman: black wetsuit with an orange stripe, a yellow tank on
+## his back, hose to the mouthpiece, an orange mask, long cyan fins, and the
+## speargun held out in front.
+## pose: "swim" (flat out, finning, bubbles; else upright, flapping along),
+## "move", "empty" (the spear is out).
+static func scuba(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var suit := Color(0.14, 0.16, 0.2)
+	var stripe := Color(0.98, 0.55, 0.16)
+	var tank := Color(0.96, 0.8, 0.22)
+	var fin := Color(0.2, 0.72, 0.8)
+	var skin := Color(0.86, 0.64, 0.48)
+	var steel := Color(0.72, 0.76, 0.82)
+	var swim: bool = bool(pose.get("swim", false))
+	var moving: bool = bool(pose.get("move", false))
+	var empty: bool = bool(pose.get("empty", false))
+	var kick: float = sin(t * (8.0 if swim else 7.0)) if moving or swim else 0.0
+	var w: float = minf(2.0, maxf(1.0, r * 0.11))
+
+	# the body's line: hips -> shoulders; `up` is the side the tank is on
+	var hip := Vector2(-0.42, 0.14) if swim else Vector2(-0.08, 0.3)
+	var neck := Vector2(0.34, -0.02) if swim else Vector2(0.06, -0.38)
+	var up := Vector2(0.0, -1.0) if swim else Vector2(-1.0, 0.0)
+	var H := func(v: Vector2) -> Vector2: return P.call(v.x, v.y)
+
+	# legs and fins, far then near
+	for s in [-1.0, 1.0]:
+		var foot: Vector2
+		var tip: Vector2
+		if swim:
+			foot = Vector2(-0.95, 0.16 + 0.16 * kick * s)
+			tip = Vector2(-1.42, 0.18 - 0.1 * kick * s)
+		else:
+			foot = Vector2(-0.08 + 0.22 * s * (kick if moving else 0.5), 0.88)
+			tip = foot + Vector2(0.5, 0.04 - 0.12 * maxf(0.0, kick * s))
+		ci.draw_line(H.call(hip), H.call(foot), ink, r * 0.2 + 2.0, true)
+		ci.draw_line(H.call(hip), H.call(foot), suit, r * 0.2, true)
+		var spread: Vector2 = (tip - foot).orthogonal().normalized() * 0.12
+		poly(ci, PackedVector2Array([H.call(foot), H.call(tip + spread), H.call(tip - spread)]),
+			fin if s > 0.0 else fin.darkened(0.25), w)
+
+	# the tank
+	var back: Vector2 = up * 0.3
+	var t0: Vector2 = hip.lerp(neck, 0.15) + back
+	var t1: Vector2 = hip.lerp(neck, 0.95) + back
+	ci.draw_line(H.call(t0), H.call(t1), ink, r * 0.26 + 2.4, true)
+	ci.draw_line(H.call(t0), H.call(t1), tank, r * 0.26, true)
+	ci.draw_circle(H.call(t1), r * 0.09, steel)
+
+	# torso and stripe
+	ci.draw_line(H.call(hip), H.call(neck), ink, r * 0.44 + 2.4, true)
+	ci.draw_line(H.call(hip), H.call(neck), suit, r * 0.44, true)
+	circle(ci, H.call(hip), r * 0.2, suit, 0.0)
+	ci.draw_line(H.call(hip - up * 0.08), H.call(neck - up * 0.08), stripe, r * 0.1, true)
+
+	# head, hood, mask, hose
+	var head: Vector2 = neck + (Vector2(0.26, -0.12) if swim else Vector2(0.08, -0.28))
+	circle(ci, H.call(head), r * 0.28, suit, w)
+	ci.draw_circle(H.call(head + Vector2(0.1, 0.06)), r * 0.15, skin)
+	poly(ci, PackedVector2Array([H.call(head + Vector2(0.0, -0.16)), H.call(head + Vector2(0.3, -0.14)),
+		H.call(head + Vector2(0.3, 0.02)), H.call(head + Vector2(0.02, 0.02))]), stripe, w * 0.8)
+	ci.draw_line(H.call(head + Vector2(0.08, -0.07)), H.call(head + Vector2(0.25, -0.07)), Color(0.75, 0.95, 1.0), maxf(1.2, r * 0.1), true)
+	ci.draw_polyline(PackedVector2Array([H.call(t1), H.call(head + up * 0.3), H.call(head + Vector2(0.0, 0.14)),
+		H.call(head + Vector2(0.22, 0.12))]), steel.darkened(0.2), maxf(1.0, r * 0.06), true)
+
+	# the speargun, in both hands
+	var muzzle: Vector2 = scuba_muzzle(r, f, swim)
+	var grip: Vector2 = muzzle + P.call(-0.85, 0.12)
+	ci.draw_line(H.call(neck), grip, ink, r * 0.16 + 2.0, true)
+	ci.draw_line(H.call(neck), grip, suit.lightened(0.12), r * 0.16, true)
+	ci.draw_line(grip, muzzle, ink, r * 0.12 + 2.0, true)
+	ci.draw_line(grip, muzzle, steel, r * 0.12, true)
+	ci.draw_line(grip, grip + P.call(0.04, 0.2), suit, r * 0.12, true)
+	ci.draw_circle(grip, r * 0.08, skin)
+	if not empty:
+		# loaded: the point out past the muzzle
+		var pt: Vector2 = muzzle + P.call(0.3, -0.04)
+		ci.draw_line(muzzle, pt, steel, maxf(1.0, r * 0.06), true)
+		poly(ci, PackedVector2Array([pt + P.call(0.12, -0.01), pt + P.call(-0.06, -0.09), pt + P.call(-0.04, 0.1)]), steel.lightened(0.3), w * 0.6)
+	if swim:
+		for i in 3:
+			var k: float = fmod(t * 0.8 + float(i) / 3.0, 1.0)
+			ci.draw_arc(H.call(head + Vector2(0.15 - 0.4 * k, -0.2 - 0.7 * k)), r * (0.05 + 0.06 * k), 0.0, TAU, 10,
+				Color(0.86, 0.96, 1.0, 1.0 - k), maxf(1.0, r * 0.04), true)
 	ink = keep
 
 
@@ -6045,6 +6435,17 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 			creature(ci, "culverin", r * 0.62, 1.0, t)
 		"mantisshrimp":
 			creature(ci, "mantisshrimp", r * 0.55, 1.0, t)
+		"groupers":
+			creature(ci, "groupers", r * 0.9, 1.0, t)
+		"scuba":
+			# the gun and the fins reach out: shrink to fit
+			creature(ci, "scuba", r * 0.8, 1.0, t)
+		"dolphin":
+			# beak to flukes it is long: shrink to fit
+			creature(ci, "dolphin", r * 0.66, 1.0, t)
+		"nessie":
+			# the neck and the humps reach well out: shrink to fit
+			creature(ci, "nessie", r * 0.62, 1.0, t)
 		"shrimp":
 			# the claw and the tail fan reach well out: shrink to fit
 			creature(ci, "shrimp", r * 0.5, 1.0, t)

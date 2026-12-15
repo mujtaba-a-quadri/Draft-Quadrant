@@ -608,7 +608,7 @@ const CARDS := {
 		"cost": 1,
 		"type": "troop",
 		"tribe": "Dragon",
-		"blurb": "The Obsidian Whelp's molten twin. Flies, and flicks flaming feathers at anything within two tiles, ground or air: no impact, just 5 burn each. Playing it brings the Obsidian Whelp back into your hand.",
+		"blurb": "The Obsidian Whelp's molten twin. Flies, and flicks flaming feathers at anything within two tiles, ground or air: no impact, just 6 burn each. Playing it brings the Obsidian Whelp back into your hand.",
 		# the twins swap in the hand every play and never go back into the deck;
 		# each one swapped in waits arrive_lock s before it can be played
 		"becomes": "obsidian",
@@ -619,7 +619,9 @@ const CARDS := {
 		"hits_air": true,
 		"flying_unit": true,
 		"shoots": "feather",
-		"payload": {"burn": 5.0},
+		"payload": {"burn": 6.0},
+		# an upgraded copy's feathers: exact, where 25 % more would be 7.5
+		"upgraded_payload": {"burn": 8.0},
 		"accent": Color(1.0, 0.45, 0.12),
 	},
 	"aphid": {
@@ -670,6 +672,92 @@ const CARDS := {
 		# a water troop: keeps to the river, the channels and the jelly's flood
 		"swims": true,
 		"accent": Color(0.95, 0.42, 0.36),
+	},
+	"nessie": {
+		"name": "Shelled Nessie",
+		"cost": 4,
+		"type": "troop",
+		"tribe": "Aquatic",
+		"blurb": "The monster of the loch. A friend on foot nearby leaps onto her shell and takes the hits for her. She spits a pale blue beam, but with a melee rider she swims right in and slaps with her flippers.",
+		"hp": 220.0, "dmg": 18.0, "speed": 0.9, "reach": 4.5, "interval": 1.4,
+		"radius": 0.7, "splash": 0.0, "aggro": 6.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"hits_air": true,
+		"beam": true,
+		"beam_color": Color(0.55, 0.86, 1.0),
+		"swims": true,
+		"stays_afloat": true,
+		# her back (ferry.gd): the nearest friendly ground troop within `near`
+		# tiles (centre to centre) jumps on, `height` tiles up over `jump_time` s;
+		# one that leaps off by itself waits `again` s before it may climb back.
+		# A melee rider swaps the beam for the flippers: ground only, closing to
+		# the rider's reach, between `closest` and `reach`. `bank`: how far it
+		# can hop ashore where the water ends.
+		"ride": {"near": 1.5, "jump_time": 0.6, "height": 1.6, "again": 3.0, "bank": 2.0,
+			"flippers": {"dmg": 9.0, "interval": 1.0, "reach": 0.6, "closest": 0.2}},
+		"accent": Color(0.36, 0.56, 0.44),
+	},
+	"dolphin": {
+		"name": "Dolphin",
+		"cost": 4,
+		"type": "troop",
+		"tribe": "Aquatic",
+		"blurb": "Swims straight for towers and buildings. After 2 seconds of swimming it charges: half again as fast, leaping clear of the water as it goes, and the first blow lands for double.",
+		"hp": 240.0, "dmg": 30.0, "speed": 1.1, "reach": 0.55, "interval": 1.4,
+		"radius": 0.5, "splash": 0.0, "aggro": 7.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": true,
+		"hits_air": false,
+		"swims": true,
+		"stays_afloat": true,
+		# the one-tile channels would jam it: other water troops and buildings
+		# standing in the water do not block it
+		"slips": true,
+		# the Valkyrie's charge without the lance: after `delay` s of swimming,
+		# speed x `speed_mult` and the first blow dmg x `hit_mult`. Swimming means
+		# getting somewhere: held up for `grace` s, the count starts again.
+		# `breach`: the jumps while it charges, one every `every` s, `time` s in
+		# the air, `height` tiles up (picture only)
+		"charge": {"delay": 2.0, "speed_mult": 1.5, "hit_mult": 2.0, "grace": 0.35,
+			"breach": {"every": 1.5, "time": 0.7, "height": 1.2}},
+		"accent": Color(0.4, 0.56, 0.68),
+	},
+	"scuba": {
+		"name": "Scuba Spearman",
+		"cost": 3,
+		"type": "troop",
+		"tribe": "Human",
+		"blurb": "A diver with a speargun. He swims the river, channels and floods, or climbs out and walks. The spear has to be reeled back in before he fires again, and it does double to anything in the water.",
+		# interval: from one shot to the next, the spear reeled in over it
+		"hp": 130.0, "dmg": 16.0, "speed": 1.0, "reach": 2.5, "interval": 1.5,
+		"radius": 0.42, "splash": 0.0, "aggro": 5.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"hits_air": false,
+		# land and water both (not `swims`): he goes straight at things, over the
+		# river too, and no water slows him
+		"amphibian": true,
+		"shoots": "harpoon",
+		# the spear follows its target and does nothing else (no hit where it
+		# was if it dies); x wet_mult on a target in water (arena.in_water)
+		"payload": {"wet_mult": 2.0},
+		"accent": Color(0.2, 0.66, 0.74),
+	},
+	"groupers": {
+		"name": "Groupers",
+		"cost": 3,
+		"type": "troop",
+		"tribe": "Aquatic",
+		"blurb": "Six small groupers, all mouth. They keep to the water and gulp at whatever they can get at from it.",
+		# reach: just enough for all six at the end of a one-tile channel
+		"hp": 26.0, "dmg": 6.0, "speed": 1.4, "reach": 0.55, "interval": 1.0,
+		"radius": 0.28, "splash": 0.0, "aggro": 5.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"hits_air": false,
+		"swims": true,
+		"stays_afloat": true,
+		# two files, so the shoal lies along a one-tile channel; a place on land
+		# is drawn in toward the middle (arena.spawn_troop)
+		"swarm_offsets": [[0.6, 0.22], [0.6, -0.22], [0.0, 0.22], [0.0, -0.22], [-0.6, 0.22], [-0.6, -0.22]],
+		"accent": Color(0.72, 0.6, 0.42),
 	},
 	"lizard": {
 		"name": "Lizard Soldiers",
@@ -1217,7 +1305,7 @@ static func upgraded(kind: String) -> Dictionary:
 static func has_own_upgrade(kind: String) -> bool:
 	return get_card(kind).has("upgrade")
 
-const ORDER := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon", "chicken", "fu", "honeycreeper", "zombie", "hedgehog", "lizard", "warren", "penny", "aphid", "ovomachine", "snowball", "laniakea", "femme", "troll", "obsidian", "wu", "neko", "gilgamesh", "frog", "phalanx", "wolves", "meerkats", "anthill", "goatrider", "valkyrie", "mantis", "elf", "archibald", "militia", "ballista", "brawler", "lich", "shrimp", "ammit", "beetle", "culverin", "mantisshrimp", "moose", "rodents", "drake", "dominion_puissance", "dominion_armor"]
+const ORDER := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon", "chicken", "fu", "honeycreeper", "zombie", "hedgehog", "lizard", "warren", "penny", "aphid", "ovomachine", "snowball", "laniakea", "femme", "troll", "obsidian", "wu", "neko", "gilgamesh", "frog", "phalanx", "wolves", "meerkats", "anthill", "goatrider", "valkyrie", "mantis", "elf", "archibald", "militia", "ballista", "brawler", "lich", "shrimp", "ammit", "beetle", "culverin", "mantisshrimp", "moose", "rodents", "drake", "nessie", "dolphin", "groupers", "scuba", "dominion_puissance", "dominion_armor"]
 
 
 ## The pool a run's card reward draws from: ORDER less `exclude` (the run passes
@@ -1263,6 +1351,16 @@ static func is_spell(kind: String) -> bool:
 	return String(get_card(kind)["type"]) == "spell"
 
 
+## A card that fights up close: what puts the Shelled Nessie into melee under
+## it. A projectile, beam, spray, spread or boomerang is ranged, and so is a
+## reach of 2.6+ (as on the card face), bar the Lich's scythe.
+static func is_melee(kind: String) -> bool:
+	var d: Dictionary = get_card(kind)
+	if d.has("shoots") or d.has("spread") or d.has("spray") or d.has("boomerang") or bool(d.get("beam", false)):
+		return false
+	return d.has("scythe") or float(d.get("reach", 0.0)) < 2.6
+
+
 ## Names for the narrow in-hand cards. The full faces keep the long names.
 const SHORT := {
 	"honeycreeper": "Honeycreepers",
@@ -1280,6 +1378,8 @@ const SHORT := {
 	"snowman": "Snowman",
 	"fireball": "Fireball",
 	"firebolt": "Firebolt",
+	"nessie": "Nessie",
+	"scuba": "Spearman",
 	"dominion_puissance": "Puissance",
 	"dominion_armor": "Armor",
 }

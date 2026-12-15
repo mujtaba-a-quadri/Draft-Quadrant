@@ -30,6 +30,7 @@ half-finished in the tree.
 | `bot.gd` / `bot2.gd` | 295 / 304 | v1 flat utility scorer (baseline) / v2 perception+states |
 | `bot_matrix.gd` | 61 | card roles (from card data) + the answers table |
 | `bot_sim.gd` | 93 | headless A/B harness |
+| `ferry.gd` | 291 | the Shelled Nessie's back (no class_name, `unit.ferry`): boarding, the jump, the flipper swap, damage hand-over, the hop ashore |
 | `tentacle.gd` / `shiesty.gd` | 104 / 155 | the two hero abilities |
 | `control_layer.gd` / `deploy_preview.gd` | 36 / 40 | cached lane-control tint, deploy ghost |
 | `dev_capture.gd` | 1152 | dev-only scenarios (**never loaded unless a flag is passed**) |
@@ -132,6 +133,15 @@ extraction candidate.**
    `punch_charging` and `atk_cd = charge`, the next lands; leaving reach
    clears the charge (the APPROACH branch), so does a stun; the stun is set
    after `apply_impulse`, which clears stuns),
+   a flat damage figure in a card block is not raised by an upgrade by itself
+   (`apply_upgrade` only raises hp, dmg and burn): pass it through
+   `unit._as_upgraded` as the Valkyrie's `hit` and `lance` and every other
+   second attack in a card's rows are, and list it in `tests/test_upgrades.gd`
+   (which fails on a row it does not know),
+   `charge` without a `lance` + `hit_mult` / `grace` / `breach`, `stays_afloat`,
+   `slips` (Dolphin, see §17; Nessie stays afloat too),
+   `ride` (Shelled Nessie: `scripts/ferry.gd`, see §16; `beam_color` is a
+   `beam` card's own colour in place of the team's),
    `trail` (ants: the old grave / lane-reversal rule is gone. Ants are
    `buildings_only`; `_die` marks the killer (`last_attacker`, never a
    tower) in `arena.ant_marks` until frame + `mark_time` s, and
@@ -184,7 +194,7 @@ card cycles back as the same id, and a `becomes` / `gives` card (Pen, either
 whelp) is a new id. `--scenario=cardcycle` checks the Penny / Pen / whelp hand
 and deck, the draft pool and Esc pause. Anything that rewrites a hand or deck wholesale gets fresh ids from
 `_sync_ids()`; code that moves single cards must move the id with the kind.
-`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 50).
+`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 54).
 Opening hand `OPENING_HAND` 3, `HAND_MAX` 6 (per team `arena.hand_cap(team)`:
 plus every relic's `hand_bonus`, the Bottomless Satchel's 1; the hand panel pools
 `HAND_MAX + 6` card nodes). Draws every `DRAW_INTERVAL` 12 s, and every gold spent
@@ -325,7 +335,9 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
   the nearest flyer in sight outranks any ground target, she never swipes one,
   and leaps from within `jump_reach` 2.5 tiles with `air_leap_cd` 1.4 s between
   leaps. She attacks buildings and towers too (her old `troops_only` is gone).
-  `--scenario=pennyair`.
+  `--scenario=pennyair`. A flyer that leaves her sight is swapped for
+  `_acquire()`'s pick inside `_tick_penny_air`, never just cleared: the tick
+  goes on to `_move` / `_attack`, which need a target (`tests/test_penny.gd`).
 * **Pen is used up when played** — Penny stays in the deck and gives a fresh Pen
   each play; Pen itself never enters the deck. The whelps swap in the hand
   forever and never return to the deck either.
@@ -1080,6 +1092,25 @@ route planning at the start; that is the thing to avoid, without falling back to
   over the ruin, a one tile leg along the tower's row to `CROWN_COL` 9, and a
   leg from there to the commander's near edge. Both fallen make a T. Swimmers
   pass under (the swim grid does not change).
+* **Ruin channels** (2026-12-15): the channel halves' answer to the ruin
+  bridges. `arena.on_tower_destroyed` calls `terrain.tower_fell`, which on a
+  channel half adds a leg and a stem (`ruin_channels[team]`, whole tiles: the
+  leg is the tower's river-side row, 6 / 23; the stem column 8 from a left
+  tower, 9 from a right one, up to the commander's near edge) and rebuilds the
+  swim grid, `shore_dist` with it. `_in_channel` reads them, so collisions and
+  deploys follow. They turn, so the sideways shove asks `ruin_bank` first.
+  `channel_draw` returns them too and `_channels` paints in layers so the joins
+  are open water; `tower._draw` keeps the rubble on the ruin's back half.
+  `apply_terrain` reopens those of towers already down.
+* **The board's edge** (`tests/test_board_edge.gd`): `unit._keep_on_board`
+  runs on every write to a water troop's position, like `_keep_afloat`
+  (`apply_impulse` and the crowd know no edge). `nearest_swim` and `shore_dist`
+  only hold the board's tiles, so ask `nearest_swim_tile(world)`, which also
+  answers off the board: `swim_point` once got a stray's own tile back and held
+  it there for good. Ground troops are not held: they walk back by themselves.
+* **Buildings in the water**: `separate_units` never collides a water troop
+  (flag 16) with a stationary body. It used to, but only when the swimmer was
+  the older of the two, and then a building jammed the channel for good.
 * **Ground troops**: `unit._gate_step` after every `_move` / `_step_to` keeps
   them out of river water (only on a board with water: the plain board must stay
   byte-identical, and on it troops chasing a flyer over the river still step in).
@@ -1132,3 +1163,95 @@ route planning at the start; that is the thing to avoid, without falling back to
   bots know nothing of water beyond `can_deploy` refusing land for swimmers (no
   shrimp placement logic); spells and buildings ignore terrain (a building can
   stand in a channel); the spider's webs still only skip river water.
+
+## 16. The Shelled Nessie: riding (built 2026-12-15)
+
+* **`scripts/ferry.gd`** (no class_name, preloaded by `unit.gd`) is one
+  carrier's back, `unit.ferry` (null on every other unit). The passenger's side
+  is in `unit.gd` under "on a Nessie's back".
+* **Two states on the passenger.** `boarding` (in the air: `held` + `invincible`
+  + `untargetable` + `swallowed`, moved and turned by the ferry, like Ammit's
+  meal) then `riding` (`untargetable`, out of separation, ticking normally).
+* **A rider's `position` is exactly the carrier's**, set from the carrier's
+  `_notification` whenever she moves. Keep it exact: `tick_damage` hits from the
+  body's own position and the shield tells a tick from a hit by that. The
+  height on the shell is `seat_lift`, picture only.
+* **A rider's `radius_t` is the shell's while it rides** (if larger), so every
+  range it measures starts at the shell's edge. `own_radius` is what it is
+  drawn with and gets back.
+* **Damage has one door**: the top of her `take_damage` calls `ferry.pass_on`,
+  before Food Chain, Puissance / Armor and shields, which are then the rider's.
+  Anything looping over `arena.units` (not the enemy lists) to deal damage or
+  move bodies must skip `riding`, or the rider gets it twice (dragon fire and
+  the boulder's pull do).
+* **A new movement ability** needs a thought for riders: `_move`, `_step_to`,
+  `apply_impulse` and `_recoil_room` do nothing while riding; a committed leap
+  belongs in `_committed()`, which takes the rider off.
+* **The boarding radius is centre to centre, or contact** for a body too wide
+  to get that close (separation keeps the Dragon 1.57 away).
+* **Never clear her target from the ferry**, set `retarget`: the seat can
+  empty in the middle of her own `_attack` (thorns) or step.
+* **Melee or ranged** is `DDCard.is_melee(kind)`, from card data.
+* **Afloat** (card key `stays_afloat`, the Dolphin too): `unit._keep_afloat`
+  runs on every write to her position (the same `_notification`), so whatever
+  moves her (Penny's grab and the boulder's pull come after her own tick)
+  cannot put her ashore. The shrimps can still be shoved ashore.
+* **Mine, not specified**: all the numbers; riders fighting on; leaving on
+  their own leaps; the hop ashore (where a half has no water to the towers,
+  an elite's; behind channels a ruin's channel reaches the commander); overkill
+  not carrying over; statuses staying on her.
+* **Not done**: the bots don't plan around riding; they read her as ranged +
+  tank and do not see a rider as a threat (it is untargetable).
+* Tests: `tests/test_nessie.gd`.
+
+## 17. The Dolphin (built 2026-12-15)
+
+* **It is the Valkyrie's `charge`** without a `lance`: `delay`, `speed_mult`,
+  and `hit_mult` (of its own `dmg`, so upgrades scale it) where she has `hit`.
+* **`grace`: swimming means getting somewhere.** `moved_this_frame` is true for
+  a swimmer pushing at a bank, so `_getting_somewhere` wants CHARGE_PROGRESS
+  tiles every `grace` s, or the charge and its count are lost.
+* **`breach` is picture only** (`breach_t`, `splashes`, the lift in `_draw`):
+  in the air it is hit, targeted and collides as ever.
+* **`slips`**: no collision with other water troops (flag 128): a one tile
+  channel has no way round a standing Nessie. Dolphins collide only with their
+  own side's going the same way (head-on they pushed at each other for good).
+  Its own side's ground troops don't block it either (after the channel shove);
+  the enemy's do: body-blocking it is a fair answer.
+* **`exact_shore`** (every melee swimmer, `DDCard.is_melee`; Nessie while on
+  her flippers, set by the ferry): what it can reach
+  and where it swims to come from `terrain.wet_point`, not the tile estimate
+  `swim_gap`, which is half a tile out for a 2 x 2 on the bank and held it there
+  for good (248 of 2496 legal building spots in a sweep; 0 now). It also asks
+  `swim_point` to `round_corners`. The Mantis Shrimp and the flippers had the
+  same trap, under troops as well as buildings. Ranged swimmers still use the
+  estimate. `wet_point` runs for every candidate every tick, so it only looks
+  at `_could_be_nearest(tile)`, worked out once per tile until the water changes.
+* **Not done**: elites (no water on their half: it can fight the Kraken's arms
+  from the river and cannot reach the Matriarch); bot placement knows nothing
+  of the water.
+* Tests: `tests/test_dolphin.gd`.
+
+## 18. Groupers and the Scuba Spearman (built 2026-12-15)
+
+* **A swarm of swimmers** lands wet: `spawn_troop` draws each offset in toward
+  the middle until it is in the water. Keep the offsets off each other's line
+  from the middle, or two bodies land on one point and separation (which skips
+  a distance of 0) never parts them.
+* **`amphibian` is not `swims`.** `swimmer` means "only in water" everywhere;
+  an amphibian (only true on a board with water, like `swimmer`) routes
+  straight (`_waypoint`), stands on any board tile (`_can_stand`), reaches
+  everything, is never waded, is kept on the board, and counts as a water
+  troop in `separate_units` only while `arena.in_water` says he swims. Others
+  ask `_water_between` before `_reachable`, so ground troops leave him be out
+  in the river as they do a shrimp.
+* **`arena.in_water(body)`** is the one definition of "in water" for damage.
+  Towers never are (the jelly's would be, for good, and only the jelly's); a
+  ground troop in a channel is not, matching the wading rule.
+* **`wet_mult`** on a payload makes a shot follow its body and hit that or
+  nothing; the doubling is decided where it lands, before Puissance / Armor.
+  The reel is picture only (`spear_at`): the cooldown is `interval`.
+* **Upgrades and burn**: `upgraded_payload` sets a payload figure outright.
+  Burn ticks are floored, so check a burn change in damage dealt, not stack:
+  `tests/test_burn.gd` has the totals.
+* Tests: `tests/test_groupers.gd`, `tests/test_scuba.gd`, `tests/test_burn.gd`.

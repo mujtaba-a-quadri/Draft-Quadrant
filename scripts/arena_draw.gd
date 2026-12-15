@@ -296,7 +296,12 @@ const CHANNEL_FLOW := 75.0
 ## The channels: a stone-lined race, its blocks laid along both edges, and a
 ## strip of water down the middle running fast toward the river.
 static func _channels(ci: CanvasItem, a) -> void:
-	for c in a.terrain.channel_draw():
+	# in layers, so where channels join (a ruin's right angle) they read as one:
+	# the outlines, the stone, the water's lip, the water, the streaks
+	var pieces: Array = a.terrain.channel_draw()
+	for c in pieces:
+		ci.draw_rect(c[0], DDArt.OUTLINE, false, 3.0)
+	for c in pieces:
 		var r: Rect2 = c[0]
 		var flow: Vector2 = c[1]
 		var w: Rect2 = c[2]
@@ -323,9 +328,15 @@ static func _channels(ci: CanvasItem, a) -> void:
 					ci.draw_line(Vector2(strip.position.x + at, strip.position.y), Vector2(strip.position.x + at, strip.end.y), STONE_DARK, 1.5)
 				else:
 					ci.draw_line(Vector2(strip.position.x, strip.position.y + at), Vector2(strip.end.x, strip.position.y + at), STONE_DARK, 1.5)
-		# the water, with a light lip where it meets the stone
-		ci.draw_rect(w, a.WATER)
-		ci.draw_rect(w, STONE_HI, false, 1.5)
+	# the water, with a light lip where it meets the stone
+	for c in pieces:
+		ci.draw_rect(c[2], STONE_HI, false, 3.0)
+	for c in pieces:
+		ci.draw_rect(c[2], a.WATER)
+	for c in pieces:
+		var flow: Vector2 = c[1]
+		var w: Rect2 = c[2]
+		var along_x: bool = absf(flow.x) > absf(flow.y)
 		# fast streaks running toward the river, in two staggered lanes
 		var across: float = w.size.y if along_x else w.size.x
 		var span: float = w.size.x if along_x else w.size.y
@@ -350,7 +361,6 @@ static func _channels(ci: CanvasItem, a) -> void:
 					else:
 						ci.draw_line(Vector2(w.position.x + off, w.position.y + s0), Vector2(w.position.x + off, w.position.y + s1), a.WATER_HI, 1.6, true)
 				k2 += gap
-		ci.draw_rect(r, DDArt.OUTLINE, false, 2.0)
 
 
 # ---------------------------------------------------------------- deploy hint
@@ -463,7 +473,7 @@ static func _hover(ci: CanvasItem, a, m: Vector2) -> void:
 	var kind_var = e.get("kind")
 	if kind_var != null:
 		label = DDCard.pretty(String(kind_var))
-	var hp_txt := "%d / %d HP" % [int(ceil(float(e.get("hp")))), int(float(e.get("max_hp")))]
+	var hp_txt := "%d / %d HP" % [int(ceil(float(e.get("hp")))), int(ceil(float(e.get("max_hp"))))]
 	if aggro_v > 0.0:
 		ci.draw_circle(e.position, aggro_v * a.TILE, Color(1.0, 0.95, 0.5, 0.05))
 		ci.draw_arc(e.position, aggro_v * a.TILE, 0.0, TAU, 56, Color(1.0, 0.95, 0.45, 0.55), 2.0, true)

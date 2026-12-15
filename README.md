@@ -81,9 +81,19 @@ basics.
   a card reward as usual (take, take two with Fuel for the Fire, or skip). Elites
   keep the plain card reward (they have no deck and already pay a relic).
 * **Upgraded cards** (`<name>+`, the name in your colour) land with +25 % HP and
-  damage, unless the card has its own upgrade: **Elf Archer+** keeps her stats
+  damage (every damage figure in the attack rows of the card, second attacks
+  like a ram, a kick or a dagger included, and the burns, Fu's kick, Enkidu's
+  short sword, the Golden Idol's boulder and the Dragon's fire; not the
+  Hedgehog's thorns, the Alchemist's last blast or the Fireball's burning
+  ground), unless the card has its own upgrade: **Elf Archer+** keeps her stats
   and gets **6.5 tiles of reach** (sight 7.5), enough to shoot a side tower from
   outside its 7. A stand-in until every card has its own upgrade.
+* **Rounding**: damage and HP keep their decimals (an upgraded 10 is 12.5, and
+  12.5 comes off). Only the numbers shown are rounded: cards, damage numbers
+  and the poison badge to the nearest (halves up), HP up (0.2 HP left shows 1).
+  The exception is **burn, which rounds each tick down**: 40 % of the stack a
+  second on troops (20 % on towers), and the fire is out when that comes to
+  less than 1. So 25 % more burn is not always 25 % more damage.
 * **A commander under half HP shuts its eyes and stops shooting** (three z's
   drift off it). Its ability still works. A run's commander can start a fight
   that way, since its HP carries over.
@@ -196,6 +206,11 @@ is the same size, shrunk so the whole column fits the panel.
     of it. When one of the jelly's princess towers **falls**, a one-tile bridge
     is laid from its ruin along its row to the commander's column, then turns
     a right angle straight into the commander's tower (both fallen: a T).
+  * **When a princess tower on such a half falls**, a channel **opens from its
+    flank channel through the ruin's river-side half**, along that row to the
+    commander's column, then **turns a right angle up to the commander's tower**:
+    the water troops' road to the commander (both fallen: a T). Ground troops
+    walk it dry like any channel, and water troops can be played in it.
   * **Every other commander**: a **one-tile channel** from each princess tower's
     outer flank (the tile column between the tower and the board's edge,
     columns 3 and 14, alongside the tower) down to the river: a stone-lined
@@ -203,12 +218,21 @@ is the same size, shrunk so the whole column fits the panel.
   * **Ground troops** go anywhere but the river (bridges excepted). In the
     jelly's flood they **wade: Slow 40 %** while in it, and **the water puts out
     a burn**. The island, the piers, the ruin bridges and the channels are dry going.
-  * **Water troops** (`swims`: Pistol Shrimp, Mantis Shrimp) **never leave the
+  * **Water troops** (`swims`: Pistol Shrimp, Mantis Shrimp, Shelled Nessie, Dolphin, Groupers) **never leave the
     water**: the river (under the bridges too), the channels and the flood. They
     are played only on water tiles and path through it; a target they cannot get
-    within reach of from the water is ignored. One swimming along a channel
+    within reach of from the water is ignored (melee ones measure that exactly,
+    so nothing on the bank holds one just out of reach). One swimming along a channel
     **shoves ground troops sideways out of it**. Under a bridge or a pier they
     pass beneath troops crossing above.
+  * **The Scuba Spearman is land and water both** (`amphibian`): he is played
+    on land or water (not the river), goes straight across the river without a
+    bridge and nothing wades him down. Swimming, he is out of reach like a
+    water troop, and a Nessie picks him up only off dry land.
+  * **A water troop never leaves the board**: a recoil, shove or grab at the
+    edge slides it along the edge instead.
+  * **A building standing in the water doesn't block a water troop**: it swims
+    past (a channel is one tile wide, so there is no going round).
   * Ground troops ignore a water troop out in the river unless it is within
     their reach of the bank.
   * Elites have no water on their half. `--terrain=plain` gives the old board
@@ -224,7 +248,7 @@ is the same size, shrunk so the whole column fits the panel.
   From double gold on, ability cooldowns are halved and card draws come **two seconds faster**.
   If sudden death runs out: in a **run** that is a loss (an elite has to be killed); in a plain match
   it goes to **more tower HP left** (all standing towers summed), and level on that is a draw.
-* **52 cards in the game, 50 in each deck** — Pen and the Magma Whelp are not dealt out; they only
+* **56 cards in the game, 54 in each deck** — Pen and the Magma Whelp are not dealt out; they only
   arrive when Penny / the Obsidian Whelp is played. (The Nekomancer's Rat Skeletons, the Lich's Raptor Skeletons and the Ant Hill's ants are summons, not cards; so are the Rodent Gang's rat and mice.) **3 cards dealt** at the start (`OPENING_HAND`), **at most 6 in hand** (`HAND_MAX`; the Bottomless Satchel makes it 7), 1 "next", cycling exactly like
   Clash Royale: play a card and it goes to the back of the queue. Both decks are
   **shuffled fresh every match**, independently of each other. **A deck may hold several copies
@@ -301,7 +325,7 @@ every size into `mockups/tcg/`, with an icon legend.
 | Phalanx | 8 | 70 ×6, **shield 60** each | spear **14** / 1.3 s, **1.7 tiles**; dagger **8** | Six spartans, **three across and two deep**, so the back rank pokes over the front. Each **raises its shield by the Obsidian Whelp's rules**: an enemy unit within **3 tiles** (edge to edge) or a hit; lowered once nothing is in 3 tiles and **2 s** have passed unhit. The hit that raises it lands on the spartan; while raised, **every hit lands on the shield's own 60 HP** (burn and poison go past it), and he **keeps walking and poking, slower** (60 % move, 1.3× the poke interval). A **broken shield** means a **dagger**: with the target within **1 tile** he stabs between pokes (poke, stab, poke… each 0.65 s apart). Ground only |
 | Wolf Pack | 4 | 55 ×4 | **10** a bite | Four wolves in a diamond that **move as one** (each keeps its place around the pack's middle; single file over a bridge). Within **6 tiles** of the pack they hunt the **loneliest ground troop** — the one whose nearest friend (troop, building or tower) is furthest — and with none, the nearest building or tower. Arrived, they **ring it 2 tiles out from its edge** (turning slowly round a troop, an arc on the near side of a structure) and **take turns darting in to bite** like clockwork: the pack bites **every 0.4 s, however many wolves are left** (a lone wolf goes again as soon as it is back) |
 | Goat Rider | 5 | 260 | **60 ram**, then **18** tomahawk / 1.1 s, melee | A painted warrior on a huge woolly mountain goat that walks at **buildings and towers only**. The **first hit on each new target is the goat's ram** (60); after that he chops at it with his tomahawk (18). **The wool:** a melee blow on the goat (struck up close by anything with less than 2 tiles of reach) puffs it up and **shoves the attacker 1 tile away**; the blow still lands. Projectiles and long reaches do not set it off |
-| Valkyrie | 5 | 280 | **64 charge**, then **32** lance / 1.5 s, melee; **35** lance through troops while charging | A rider on a black warhorse (mane and tail in your colour) that walks at **buildings and towers only**. After **1.5 s on the move** without a break the horse **charges at double speed** and she levels her lance: every enemy **ground troop** in her path takes **35** once (enough for any swarm body: ants, Rat Skeletons, Meerkats, Lizard Riflemen, Shiesty), and she rides on. The first blow on the building lands for **64**; then 32 every 1.5 s. Stopping, a stun or a shove ends the charge, and the 1.5 s start again |
+| Valkyrie | 5 | 280 | **64 charge**, then **32** lance / 1.5 s, melee; **35** lance through troops while charging | A rider on a black warhorse (mane and tail in your colour) that walks at **buildings and towers only**. After **1.5 s on the move** without a break the horse **charges at double speed** and she levels her lance: every enemy **ground troop** in her path takes **35** once (enough for any swarm body: ants, Rat Skeletons, Meerkats, Lizard Riflemen, Shiesty), and she rides on. The first blow on the building lands for **64**; then 32 every 1.5 s (upgraded: 80, 44 through troops, 40). Stopping, a stun or a shove ends the charge, and the 1.5 s start again |
 | Meerkats | 2 | 22 ×4 | 5 / 0.6 s, melee | Four fast (1.9), fragile biters in a square |
 | Rodent Gang | 1 | 18+12 ×2 | rat **6**, mice **4** / 0.8 s, melee bite | A rat in front and two mice behind it in a triangle (speed 1.5). A tower arrow (12) kills a mouse outright and the rat in two: the rat has 1.5x a mouse's HP and damage. **Playing it draws one card** |
 | Ant Hill | 4 | 140 | – | A 1 × 1 mound with a **60 s lifetime**. An **ant** crawls out of the front **1 s after it lands and every 1.2 s after** (about fifty in all) |
@@ -314,7 +338,11 @@ every size into `mockups/tcg/`, with an icon legend.
 | Bombardier Beetle | 3 | 150 | **5** per pulse every 0.25 s for 2 s, **+3 burn** each; 36° cone, 2.5 tiles; ground only | A cream-and-black beetle (**Bug**). In reach it swings its banded abdomen down and forward under its legs (0.3 s) and **sprays for 2 s**: a pulse every 0.25 s hits and burns **everything on the ground in a narrow cone** in front of it, while the spray **slowly shoves it 0.5 tiles back**. Then a **1 s** pause and again while anything is in reach; if nothing is, the abdomen swings back and it walks on. Real bombardier beetles mix two chemicals that boil on contact and fire them in pulses |
 | Culverin Goblin | 4 | 160 | **70** splash (radius 1.2) / **5 s**, **7 tiles**, ground only | A small goblin (**Goblin**) with a bronze culverin longer than he is. The ball flies in a **high arc** and lands **where the target stood when he fired** (it doesn't follow). **Every shot kicks him 1 tile back** (stopped short by the river, a building or the edge), and the **5 s reload** is shown by his ramrod |
 | Mantis Shrimp | 4 | 260 | **50** / punch, melee; **1.5 s wind-up**, **2 tiles knockback**, **1 s stun**, **+10 burn** | A green banded shrimp (**Aquatic**) with two raptorial clubs. Once a target is in reach it **winds up for 1.5 s** (the clubs cock back and glow), then punches: **50 damage, knocked 2 tiles back, stunned 1 s and burned**. The wind-up is lost if the target leaves reach, and a stun breaks it. Buildings and towers take the damage and burn but don't move. 0.6 s recovery, then the next wind-up |
-| Magma Whelp | 1 | 30 | **5 burn** per feather / 1.4 s, **2 tiles** | The Obsidian Whelp's molten twin, never dealt. **Flies**, and flicks flaming feathers at **ground and air** within 2 tiles: no impact damage, just 5 burn each. Playing it brings the **Obsidian Whelp back into the hand slot**; neither twin ever returns to the deck |
+| Shelled Nessie | 4 | 220 | **18** beam / 1.4 s, **4.5 tiles**, hits air; **9** flippers / 1.0 s with a melee rider | A loch monster (**Aquatic**): long neck, humps, a mossy shell, a sea lion's front flippers. A **water troop**, and no shove puts her ashore. The nearest **friendly ground troop within 1.5 tiles** (centre to centre, or touching her if it is too wide for that; not buildings, flyers or water troops) **leaps onto her shell** in a tumbling 0.6 s arc, untouchable in the air. **One rider at a time**: it goes where she goes, keeps attacking from the shell, can't be targeted and **takes all her damage** (burn and poison ticks too). Stuns, slows and shoves still land on her. A killing hit doesn't carry over to her, and the next troop near her can climb on. **Under a melee rider** she closes to melee and slaps with her **flippers** (ground only, less damage) until the seat is empty; under a ranged rider she keeps the beam. A rider whose own move throws its body (Penny's dodge, a dash or leap, taking off, the Alchemist turning) **leaves the back** and may climb on again after 3 s. Where the **water ends short of every tower** she could attack, the rider **hops onto the bank** and walks on. Ammit plucks off a rider under 100 HP |
+| Dolphin | 4 | 240 | **60** charged first hit, then **30** / 1.4 s, melee, buildings only | A bottlenose (**Aquatic**) and a **win condition**: a water troop that swims at **towers and buildings only** (those it can get at from the water; the commander through a ruin's channel or the jelly's flood). After **2 s of swimming** without a break it **charges**: **1.5x speed**, **leaping out of the water every 1.5 s** (the jump is only the picture: it can still be hit), and the **first hit lands for double**. Being held up, a stun or a shove ends the charge and the 2 s start again. It **slips past other water troops, its own side's troops and buildings standing in the water** (enemy ground troops can body-block it), and nothing puts it ashore |
+| Groupers | 3 | 26 ×6 | **6** / 1.0 s, melee, ground and water only | Six small, big-mouthed groupers (**Aquatic**). A **water troop**, and nothing puts one ashore: they land as a shoal **two abreast along the water** and bite whatever they can get at from it. Fast (1.4), and a tower needs three shots for each |
+| Scuba Spearman | 3 | 130 | **16** speargun / 1.5 s, **2.5 tiles**; **32** on a target in water; no air | A diver (**Human**) with a tank, fins and a speargun. He **swims the river, channels and flood or walks on land**, straight at his target. The spear trails its line and is **reeled back in over the 1.5 s** before he can fire again (he can walk meanwhile). **Double damage to targets in water**, wherever he stands himself: water troops, swimming Spearmen, anything wading the jelly's flood or shoved into the river. **Not** flyers, towers, or troops on a bridge, pier or channel (channels are dry going) |
+| Magma Whelp | 1 | 30 | **6 burn** per feather (upgraded **8**) / 1.4 s, **2 tiles** | The Obsidian Whelp's molten twin, never dealt. **Flies**, and flicks flaming feathers at **ground and air** within 2 tiles: no impact damage, just 6 burn each (8 upgraded: set outright by the card's `upgraded_payload`). Playing it brings the **Obsidian Whelp back into the hand slot**; neither twin ever returns to the deck |
 
 Tower fire: 12 damage / 1.0 s, 6 tile range. Towers shoot the nearest enemy unit
 in range, but a **curled** unit (an Obsidian Whelp or a balled-up hedgehog) is

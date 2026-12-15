@@ -86,6 +86,7 @@ var staff_to := 0.0
 const PENTAGRAM := preload("res://scripts/pentagram.gd")
 const SOUL_RITE := preload("res://scripts/soul_rite.gd")
 const SPRITE_CACHE := preload("res://scripts/sprite_cache.gd")
+const FERRY := preload("res://scripts/ferry.gd")
 const BEAM_SHOW := 0.22
 const CLOAK_WIND := 1.0
 var beam := false
@@ -130,6 +131,9 @@ const CLAW_SHOW := 0.34
 const CLAW_WINDUP := 0.35
 var claw_t := 0.0
 var base_dmg := 0.0
+## What this copy's upgrade multiplies damage by (1 plain): the card's second
+## figures go through it (_as_upgraded).
+var upgrade_by := 1.0
 var base_interval := 0.0
 ## Poison dart frog: moves only in hops (frog_hop_t > 0 in the air, then
 ## frog_rest on the ground) and leaps on whatever comes within range, bursting
@@ -333,6 +337,24 @@ var kick_dir := Vector2.LEFT
 const KICK_SHOW := 0.3
 var kick_t := 0.0
 
+## The Shelled Nessie (card_db "ride"): `ferry` is her back (ferry.gd), null
+## on everyone else. Her passenger is `boarding` while in the air (held, like
+## Ammit's meal), then `riding`: untargetable, pinned to `mount`, fighting on
+## from there with its body as wide as her shell (`own_radius` is its own) and
+## its picture `seat_lift` pixels up. flip_t is the picture of a flipper slap.
+var ferry: FERRY = null
+var mount: Node = null
+var riding := false
+var boarding := false
+var board_from := Vector2.ZERO
+var board_after := 0.0
+var own_radius := 0.0
+var seat_lift := 0.0
+var beam_color := Color(0, 0, 0, 0)
+const FLIP_SHOW := 0.3
+const FLIP_WINDUP := 0.35
+var flip_t := 0.0
+
 var untargetable := false
 var is_b := false
 var occupied_tiles: Array = []
@@ -426,6 +448,35 @@ var moved_this_frame := false
 ## A water troop (`swims` on its card, on a board with water): it paths through
 ## the water and never steps onto land (arena.terrain).
 var swimmer := false
+## A water troop nothing can put ashore (card key "stays_afloat"), the last
+## water it was in, and whether other water troops block it ("slips").
+var afloat := false
+var wet_at := Vector2.INF
+## Any water troop: where it last was on the board (_keep_on_board).
+var board_at := Vector2.INF
+var slips := false
+## A melee water troop (Mantis Shrimp, Dolphin, Nessie on her flippers)
+## measures the shore exactly (terrain.wet_point), or something standing on the
+## bank would hold it for good just out of reach. A ranged one has the range to
+## spare and goes by the tile estimate (terrain.swim_gap).
+var exact_shore := false
+## A charge with a `grace` (the Dolphin) counts only while it gets somewhere:
+## charge_mark is where it last had, charge_held how long it has been held up.
+const CHARGE_PROGRESS := 0.12
+var charge_mark := Vector2.INF
+var charge_held := 0.0
+## The Dolphin's jumps (charge.breach), picture only: seconds into the one
+## under way (-1: none), the wait to the next, the splashes left [where, age].
+const SPLASH_SHOW := 0.45
+var breach_t := -1.0
+var breach_wait := 0.0
+var splashes: Array = []
+## The Scuba Spearman (card "amphibian"): land and water both. spear_at is
+## where his last spear struck and spear_cd the cooldown left then: its picture
+## is reeled in from there as that runs out.
+var amphibian := false
+var spear_at := Vector2.INF
+var spear_cd := 0.0
 var has_projectile := false
 var deploy_timer := 0.0
 ## The whole of this unit's landing (DEPLOY_DELAY, or the arena's longer
@@ -463,6 +514,18 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 		flying = true
 	# a water troop keeps to the water, when this board has any (terrain.gd)
 	swimmer = arena.swims(k) and not flying
+	if d.has("ride"):
+		ferry = FERRY.new()
+		ferry.setup(self, d["ride"])
+	afloat = swimmer and bool(d.get("stays_afloat", false))
+	slips = swimmer and bool(d.get("slips", false))
+	exact_shore = swimmer and DDCard.is_melee(k)
+	amphibian = bool(d.get("amphibian", false)) and arena.terrain.active and not flying
+	if swimmer or amphibian:
+		# whatever moves it, _notification keeps it on the board (and in the
+		# water, if it stays afloat)
+		set_notify_local_transform(true)
+	beam_color = d.get("beam_color", beam_color)
 	roll_cfg = d.get("roll", {})
 	charge_cfg = d.get("charge", {})
 	recoil_cfg = d.get("recoil", {})
@@ -568,13 +631,28 @@ func apply_upgrade(m: float) -> void:
 	max_hp *= m
 	hp *= m
 	dmg *= m
+	# Enkidu takes this back up when his spear returns
+	base_dmg *= m
 	burn_per_hit *= m
+	upgrade_by *= m
+	var better: Dictionary = DDCard.get_card(kind).get("upgraded_payload", {})
+	if not better.is_empty():
+		# figures the card gives outright (the Magma Whelp's burn)
+		shoot_payload = shoot_payload.merged(better, true)
+
+
+## One of the card's other damage figures (the Valkyrie's charge, the Goat
+## Rider's ram, the Snowman's meltdown), as this copy lands it. Not worked out
+## from `dmg`: some cards have none, and Enkidu's changes with what he holds.
+func _as_upgraded(amount: float) -> float:
+	return amount * upgrade_by
 
 
 # ------------------------------------------------------------------- primitives
 
 func apply_impulse(dir: Vector2, tiles: float, duration: float) -> void:
-	if is_b:
+	# a rider holds its seat (its own recoil included): shoves move the carrier
+	if is_b or riding:
 		return
 	# buildings are planted: shoves do nothing to them
 	if dead or duration <= 0.0 or is_b:
@@ -708,10 +786,19 @@ func _physics_process(delta: float) -> void:
 				queue_free()
 		return
 	if held:
+		if boarding and not _mount_alive():
+			# the back it was jumping at left the board without dying
+			abort_hop()
 		# the male mantis while his mate is in the air: frozen where he stands
 		clock += delta
 		_redraw_due = true
 		return
+	if riding:
+		_keep_seat()
+	if swimmer or amphibian:
+		_keep_in_bounds()
+	if ferry != null:
+		flip_t = maxf(0.0, flip_t - delta)
 	moved_this_frame = false
 	clock += delta
 	age += delta
@@ -752,6 +839,8 @@ func _physics_process(delta: float) -> void:
 	slam_t = maxf(0.0, slam_t - delta)
 	if not charge_cfg.is_empty():
 		charge_pose = move_toward(charge_pose, 1.0 if charging else 0.0, delta * 4.0)
+		if charge_cfg.has("breach"):
+			_tick_breach(delta)
 	if not soul_wisps.is_empty():
 		for w in soul_wisps:
 			w[1] = float(w[1]) + delta
@@ -843,6 +932,10 @@ func _physics_process(delta: float) -> void:
 		_redraw_due = true
 		return
 
+	if ferry != null:
+		# before the stun and shove returns: a jump under way always lands
+		ferry.tick(delta)
+
 	if not pack.is_empty() and _pack_leader() == self:
 		# the pack's shared brain runs once a tick, on whichever wolf leads it,
 		# stunned or not
@@ -914,7 +1007,7 @@ func _physics_process(delta: float) -> void:
 		haste_time = maxf(0.0, haste_time - delta)
 		if haste_time <= 0.0:
 			clear_status()
-	if not flying and not swimmer and not stationary and arena.terrain.active and arena.terrain.wading(position):
+	if not flying and not swimmer and not amphibian and not riding and not stationary and arena.terrain.active and arena.terrain.wading(position):
 		_wade()
 
 	if not devour_cfg.is_empty() and not devoured and _mate_ready_to_eat():
@@ -996,7 +1089,8 @@ func _physics_process(delta: float) -> void:
 		if cand != null and cand.get_instance_id() != target.get_instance_id():
 			var d_new: float = arena.tiles_between(position, cand.position)
 			var d_old: float = arena.tiles_between(position, target.position)
-			if d_new < d_old - 0.3 or cand == arena.insult_target(self):
+			if d_new < d_old - 0.3 or cand == arena.insult_target(self) \
+					or (exact_shore and not _reachable(target) and not _in_reach(target)):
 				target = cand
 
 	if target == null and not stationary:
@@ -1038,9 +1132,12 @@ func _physics_process(delta: float) -> void:
 		state = S.IDLE
 		_redraw_due = true
 		return
-	if not dodge_cfg.is_empty() and bool(dodge_cfg.get("air_first", false)) and _tick_penny_air(delta):
-		_redraw_due = true
-		return
+	if not dodge_cfg.is_empty() and bool(dodge_cfg.get("air_first", false)):
+		if _tick_penny_air(delta):
+			_redraw_due = true
+			return
+		# she may have let a flyer go for another target: measure to that one
+		gap = arena.gap_between(position, target.position, radius_t, float(target.get_radius_t()))
 	if not kick_cfg.is_empty() and _tick_kick():
 		_redraw_due = true
 		return
@@ -1071,7 +1168,7 @@ func _physics_process(delta: float) -> void:
 	if not spear_cfg.is_empty() and _try_throw():
 		_redraw_due = true
 		return
-	if not pack.is_empty():
+	if not pack.is_empty() and not riding:
 		_tick_wolf(delta)
 		_redraw_due = true
 		return
@@ -1093,6 +1190,8 @@ func _physics_process(delta: float) -> void:
 		state = S.APPROACH
 		# out of reach: a wind-up is lost
 		punch_charging = false
+		if ferry != null:
+			ferry.consider_shore(target)
 		_move(delta)
 		_tick_roll(delta)
 		_tick_charge(delta)
@@ -1108,12 +1207,16 @@ func _tick_charge(delta: float) -> void:
 	if not moved_this_frame:
 		_end_charge()
 		return
+	if charge_cfg.has("grace") and not _getting_somewhere(delta):
+		return
 	if not charging:
 		charge_timer += delta
 		if charge_timer >= float(charge_cfg["delay"]) - 0.0001:
 			charging = true
 			lanced.clear()
 			speed = ground_speed * float(charge_cfg["speed_mult"])
+		return
+	if not charge_cfg.has("lance"):
 		return
 	var ahead := Vector2(facing, 0.0)
 	if target != null and is_instance_valid(target):
@@ -1132,7 +1235,97 @@ func _tick_charge(delta: float) -> void:
 			continue
 		lanced[id] = true
 		_mark_attack()
-		e.take_damage(float(charge_cfg["lance"]), position, self)
+		e.take_damage(_as_upgraded(float(charge_cfg["lance"])), position, self)
+
+
+## Trying to swim is not swimming: whether it has got CHARGE_PROGRESS tiles on
+## in the last `grace` s (the end of the water, a body in the way). If not, the
+## charge and the count are lost until it does.
+func _getting_somewhere(delta: float) -> bool:
+	if charge_mark == Vector2.INF or arena.tiles_between(position, charge_mark) >= CHARGE_PROGRESS:
+		charge_mark = position
+		charge_held = 0.0
+		return true
+	charge_held += delta
+	if charge_held < float(charge_cfg["grace"]):
+		return true
+	_end_charge()
+	return false
+
+
+## The Dolphin's jumps: the first as the charge starts, then one every `every`
+## s while it lasts. One begun always comes down, with a splash at both ends.
+func _tick_breach(delta: float) -> void:
+	var br: Dictionary = charge_cfg["breach"]
+	if not splashes.is_empty():
+		for s in splashes:
+			s[1] = float(s[1]) + delta
+		splashes = splashes.filter(func(s): return float(s[1]) < SPLASH_SHOW)
+	if breach_t >= 0.0:
+		breach_t += delta
+		if breach_t >= float(br["time"]):
+			breach_t = -1.0
+			splashes.append([position, 0.0])
+	if not charging:
+		breach_wait = 0.0
+		return
+	breach_wait -= delta
+	if breach_wait <= 0.0001:
+		breach_wait += float(br["every"])
+		breach_t = 0.0
+		splashes.append([position, 0.0])
+
+
+## How high a jump has it, 0..1.
+func breach_height() -> float:
+	if breach_t < 0.0:
+		return 0.0
+	var k: float = clampf(breach_t / float(charge_cfg["breach"]["time"]), 0.0, 1.0)
+	return 4.0 * k * (1.0 - k)
+
+
+## A troop that stays afloat, moved onto land (a shove, a pull, the crowd):
+## it slides along the water's edge instead, the way _gate_step slides a step.
+func _keep_afloat() -> void:
+	var at := position
+	if arena.terrain.swim_ok(at):
+		wet_at = at
+		return
+	if wet_at == Vector2.INF or not arena.terrain.swim_ok(wet_at):
+		return
+	for p in [Vector2(at.x, wet_at.y), Vector2(wet_at.x, at.y)]:
+		if arena.terrain.swim_ok(p):
+			wet_at = p
+			break
+	position = wet_at
+
+
+func _keep_in_bounds() -> void:
+	if afloat:
+		_keep_afloat()
+	_keep_on_board()
+
+
+## A water troop moved over the board's edge (a recoil, a shove, the crowd, a
+## grab, a pull) slides along it instead: along whichever axis keeps it in the
+## water, as _gate_step would, else it stops where it was.
+func _keep_on_board() -> void:
+	var at := position
+	if arena.valid_tile(arena.tile_of(at)):
+		board_at = at
+		return
+	if board_at == Vector2.INF:
+		# it has never been on the board: it swims on (terrain.nearest_swim_tile)
+		return
+	var to := board_at
+	# in the water it only slides along water; ashore, along the land as well
+	var wet: bool = swimmer and arena.terrain.swim_ok(board_at)
+	for p in [Vector2(at.x, board_at.y), Vector2(board_at.x, at.y)]:
+		if arena.valid_tile(arena.tile_of(p)) and (not wet or arena.terrain.swim_ok(p)):
+			to = p
+			break
+	board_at = to
+	position = to
 
 
 ## Picture only: how far round the Valkyrie's overhead twirl is, in turns, or
@@ -1173,7 +1366,12 @@ func _wade() -> void:
 ## through the water for a water troop.
 func _waypoint(goal: Vector2) -> Vector2:
 	if swimmer:
+		if exact_shore:
+			return arena.terrain.swim_point(position, arena.terrain.wet_point(goal), true)
 		return arena.terrain.swim_point(position, goal)
+	if amphibian:
+		# no bridge needed
+		return goal
 	return arena.route_point(position, goal)
 
 
@@ -1197,10 +1395,17 @@ func _gate_step(old: Vector2) -> void:
 func _can_stand(at: Vector2) -> bool:
 	if swimmer:
 		return arena.terrain.swim_ok(at)
+	if amphibian:
+		return arena.valid_tile(arena.tile_of(at))
 	return _ground_ok(at)
 
 
 func _move(delta: float, at: Vector2 = Vector2.INF) -> void:
+	if riding:
+		# it goes where it is carried
+		if _mount_alive():
+			facing = mount.facing
+		return
 	var goal: Vector2 = target.position if at == Vector2.INF else at
 	var wp := goal
 	if not flying:
@@ -1273,6 +1478,9 @@ func _attack() -> void:
 		if not recoil_cfg.is_empty():
 			_snap()
 			return
+		if shoots == "harpoon":
+			_face(target)
+			spear_at = Vector2.INF
 		arena.spawn_projectile(position, target.position, team, dmg, 0.0, shoots,
 			get_instance_id(), "bolt", false, self, 950.0, target, shoot_payload)
 		return
@@ -1286,7 +1494,7 @@ func _attack() -> void:
 		var tid: int = target.get_instance_id()
 		if not rammed.has(tid):
 			rammed[tid] = true
-			hit_dmg = float(ram_cfg["dmg"])
+			hit_dmg = _as_upgraded(float(ram_cfg["dmg"]))
 			ram_t = RAM_SHOW
 			arena.shake(2.5)
 		else:
@@ -1294,7 +1502,12 @@ func _attack() -> void:
 	if not charge_cfg.is_empty():
 		# she arrives at a gallop: the first blow is the charge's
 		if charging:
-			hit_dmg = float(charge_cfg["hit"])
+			if charge_cfg.has("hit_mult"):
+				# of its own damage, so an upgraded copy's charge is raised too
+				hit_dmg = dmg * float(charge_cfg["hit_mult"])
+				splashes.append([position, 0.0])
+			else:
+				hit_dmg = _as_upgraded(float(charge_cfg["hit"]))
 			arena.shake(2.5)
 		_end_charge()
 	if not roll_cfg.is_empty() and roll_level > 0:
@@ -1303,9 +1516,16 @@ func _attack() -> void:
 		roll_timer = 0.0
 		speed = ground_speed
 	_mark_attack()
-	if not gulp_cfg.is_empty() and _can_gulp(target):
-		_gulp(target)
-		return
+	if not gulp_cfg.is_empty():
+		var meal: Node = target
+		if target is DDUnit and target.ferry != null and target.ferry.carrying():
+			# the rider takes it instead: it is the one plucked off her back
+			meal = target.ferry.rider
+		if _can_gulp(meal):
+			_gulp(meal)
+			return
+	if ferry != null and ferry.flippers:
+		flip_t = FLIP_SHOW
 	if kind == "mantis":
 		claw_t = CLAW_SHOW
 	if whip:
@@ -1413,7 +1633,7 @@ func _spray_pulse() -> void:
 			continue
 		e.take_damage(dmg, position, self)
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_burn"):
-			e.apply_burn(float(spray_cfg.get("burn", 3.0)))
+			e.apply_burn(_as_upgraded(float(spray_cfg.get("burn", 3.0))))
 
 
 ## The Mantis Shrimp: wind up, then the blow. The punch knocks a troop back,
@@ -1439,7 +1659,7 @@ func _attack_punch() -> void:
 			# after the shove, which clears stuns
 			target.stunned = maxf(float(target.stunned), float(punch_cfg.get("stun", 1.0)))
 		if target.has_method("apply_burn"):
-			target.apply_burn(float(punch_cfg.get("burn", 10.0)))
+			target.apply_burn(_as_upgraded(float(punch_cfg.get("burn", 10.0))))
 	arena.spawn_splash_ring(hit_at, 0.6, team)
 	arena.shake(1.6)
 
@@ -1494,6 +1714,10 @@ func set_deploy_time(seconds: float) -> void:
 ## Ammit's grab: the troop is out of the fight from the bite on (held, can't
 ## be hurt or targeted), and she starts the fling.
 func _gulp(u: Node) -> void:
+	if u.riding:
+		u.dismount()
+	if u.ferry != null:
+		u.ferry.cancel_hop()
 	gulp_victim = u
 	gulp_s = 0.0
 	gulp_from = u.position
@@ -1645,6 +1869,8 @@ func _snap() -> void:
 ## would leave the board, enter the river (leave the water, swimming) or run
 ## into a building.
 func _recoil_room(dir: Vector2, tiles: float) -> float:
+	if riding:
+		return 0.0
 	var step := 0.2
 	var n := int(ceilf(tiles / step))
 	var ok := 0.0
@@ -1751,9 +1977,16 @@ func _tick_penny_air(delta: float) -> bool:
 			best = d
 			flyer = e
 	if flyer == null:
-		# no flyer in sight: a flying target left over from before is dropped
+		# no flyer in sight: a flying target left over from before is dropped for
+		# whatever else there is, in this same tick (the rest of it needs a target).
+		# The Book of Insults may hand her the flyer back: she walks at it.
 		if target != null and is_instance_valid(target) and target.get("flying") == true:
-			target = null
+			target = _acquire()
+			if target == null:
+				target = arena.nearest_enemy_tower(team, position)
+			if target == null:
+				state = S.IDLE
+				return true
 		return false
 	target = flyer
 	if absf(flyer.position.x - position.x) > 1.0:
@@ -2090,7 +2323,7 @@ func _slam() -> void:
 	if held:
 		line_t += maxf(0.0, (victim.position - position).dot(leap_dir) / float(arena.TILE))
 	var width: float = float(sword_cfg["leap_width"])
-	var power: float = float(sword_cfg["leap_dmg"])
+	var power: float = _as_upgraded(float(sword_cfg["leap_dmg"]))
 	var stun_s: float = float(sword_cfg["stun"])
 	slam_t = SLAM_SHOW
 	slam_len = line_t
@@ -2306,7 +2539,7 @@ func _dash_hit() -> void:
 	needle_t = NEEDLE_SHOW
 	var d: float = arena.tiles_between(position, victim.position)
 	if d <= maxf(float(needle_cfg["tip"]), _needle_stop(victim) + 0.1):
-		victim.take_damage(float(needle_cfg["dash_dmg"]), position, self)
+		victim.take_damage(_as_upgraded(float(needle_cfg["dash_dmg"])), position, self)
 		arena.shake(1.4)
 
 
@@ -2512,7 +2745,7 @@ func _tick_kick() -> bool:
 	kick_cd = float(kick_cfg["cooldown"])
 	atk_cd = maxf(atk_cd, interval * 0.5)
 	state = S.ATTACK
-	foe.take_damage(float(kick_cfg["dmg"]), position, self)
+	foe.take_damage(_as_upgraded(float(kick_cfg["dmg"])), position, self)
 	if is_instance_valid(foe) and not foe.dead:
 		foe.apply_impulse(dir, float(kick_cfg["push"]), 0.25)
 		# the impulse clears stuns, so the stun goes on after it
@@ -2553,7 +2786,7 @@ func _attack_spread() -> void:
 			f = (float(i) / float(n - 1)) * 2.0 - 1.0
 		var ang: float = base_angle + half * f
 		var to: Vector2 = position + Vector2(cos(ang), sin(ang)) * reach_px
-		arena.spawn_projectile(position, to, team, float(spread_cfg["dmg"]), 0.0, "aphid",
+		arena.spawn_projectile(position, to, team, _as_upgraded(float(spread_cfg["dmg"])), 0.0, "aphid",
 			get_instance_id(), "bolt", false, self, float(spread_cfg["speed"]), null,
 			{"first_hit": true})
 
@@ -2590,7 +2823,7 @@ func _burst() -> void:
 	var rad := float(kamikaze_cfg["radius"])
 	arena.spawn_splash_burst(position, rad, float(kamikaze_cfg.get("dmg", 0.0)),
 		team, Color(1.0, 0.62, 0.25))
-	arena.apply_burn_at(position, rad, float(kamikaze_cfg.get("burn", 0.0)), team)
+	arena.apply_burn_at(position, rad, _as_upgraded(float(kamikaze_cfg.get("burn", 0.0))), team)
 	_die()
 
 
@@ -2605,7 +2838,7 @@ func _attack_fu() -> void:
 		_mark_attack()
 		atk_cd = float(boom_cfg["melee_interval"])
 		if target.has_method("take_damage"):
-			target.take_damage(float(boom_cfg["melee_dmg"]), position)
+			target.take_damage(_as_upgraded(float(boom_cfg["melee_dmg"])), position)
 		combo_hits += 1
 		if combo_hits >= int(boom_cfg["combo_hits"]):
 			combo_hits = 0
@@ -2693,7 +2926,7 @@ func _curl() -> void:
 	state = S.IDLE
 	target = null
 	atk_cd = 0.0
-	var burst := float(curl_cfg["burst_dmg"])
+	var burst := _as_upgraded(float(curl_cfg["burst_dmg"]))
 	var tr := float(curl_cfg["thorn_range"])
 	var push := float(curl_cfg["push"])
 	for e in arena.enemy_entities(team).duplicate():
@@ -2738,7 +2971,7 @@ func _attack_mantis() -> void:
 	if devoured and gap <= float(devour_cfg["melee_reach"]):
 		atk_cd = float(devour_cfg["melee_interval"]) / faster
 		claw_t = CLAW_SHOW
-		var hit_dmg := float(devour_cfg["melee_dmg"])
+		var hit_dmg := _as_upgraded(float(devour_cfg["melee_dmg"]))
 		if target.has_method("take_damage"):
 			arena.reserve_damage(get_instance_id(), target, hit_dmg)
 			target.take_damage(hit_dmg, position, self)
@@ -2753,7 +2986,7 @@ func _attack_mantis() -> void:
 
 ## Her mate is alive, on the board, and down to devour.at_hp of his HP.
 func _mate_ready_to_eat() -> bool:
-	if mate == null or not is_instance_valid(mate) or mate.dead or mate.hp <= 0.0:
+	if mate == null or not is_instance_valid(mate) or mate.dead or mate.hp <= 0.0 or mate.boarding:
 		return false
 	return mate.hp <= mate.max_hp * float(devour_cfg["at_hp"])
 
@@ -2766,6 +2999,8 @@ func _start_devour() -> void:
 	devour_from = position
 	target = null
 	state = S.APPROACH
+	if mate.riding:
+		mate.dismount()
 	mate.held = true
 	mate.invincible = true
 	if absf(mate.position.x - position.x) > 1.0:
@@ -2847,7 +3082,7 @@ func _kick() -> void:
 		dir = Vector2(facing, 0.0)
 	dir = dir.normalized()
 	if target.has_method("take_damage"):
-		target.take_damage(float(boom_cfg["kick_dmg"]), position)
+		target.take_damage(_as_upgraded(float(boom_cfg["kick_dmg"])), position)
 	if target.has_method("apply_impulse"):
 		target.apply_impulse(dir, float(boom_cfg["kick_push"]), 0.25)
 	apply_impulse(-dir, float(boom_cfg["self_push"]), 0.28)
@@ -2866,10 +3101,13 @@ func _tick_fire_breath(delta: float) -> void:
 		return
 	fire_tick = DRAGON_FIRE_TICK
 	var at := dragon_fire_point()
-	var hit: float = DRAGON_FIRE_DPS * DRAGON_FIRE_TICK
+	var hit: float = _as_upgraded(DRAGON_FIRE_DPS * DRAGON_FIRE_TICK)
 	# the fire does not care whose colours you wear: every ground body under it burns
 	for e in arena.units.duplicate():
 		if not is_instance_valid(e) or e.dead or e == self or e.get("flying") == true:
+			continue
+		if e.get("riding") == true:
+			# it burns once, through the back it is on
 			continue
 		if arena.tiles_between(at, e.position) <= DRAGON_FIRE_RADIUS + float(e.get_radius_t()):
 			e.take_damage(hit, at, self)
@@ -3107,25 +3345,49 @@ func _target_valid(t: Node) -> bool:
 		return false
 	if int(t.get("team")) == team:
 		return false
+	if t.get("riding") == true:
+		# climbed onto a Nessie: she is what there is to hit
+		return false
 	if t.get("flying") == true and not hits_air:
 		return false
-	if (swimmer or t.get("swimmer") == true) and not t.is_tower() and not _reachable(t, 0.5):
-		return false
+	if _water_between(t) and not t.is_tower() and not _reachable(t, 0.5):
+		# (exact, a target at the very edge of reach is kept while it is in it: a
+		# wind-up is not thrown away)
+		return exact_shore and _in_reach(t)
 	return true
+
+
+func _in_reach(e: Node) -> bool:
+	return arena.gap_between(position, e.position, radius_t, float(e.get_radius_t())) <= reach
+
+
+## How near (edge to edge) it can get to `e` without leaving the water, exactly.
+func shore_gap(e: Node) -> float:
+	var at: Vector2 = arena.terrain.wet_point(e.position)
+	return arena.tiles_between(at, e.position) - float(e.get_radius_t()) - radius_t
 
 
 ## Whether this troop can get within reach of `e` (plus `slack` tiles): a water
 ## troop only from the water, a ground troop only from the bank when `e` is a
 ## water troop out in the river. Everything else can always be reached.
 func _reachable(e: Node, slack: float = 0.0) -> bool:
-	if flying:
+	if flying or riding or amphibian:
 		return true
 	var er: float = float(e.get_radius_t())
+	if exact_shore:
+		# no slack: what it picks is what it keeps
+		return shore_gap(e) <= reach - 0.03
 	if swimmer:
 		return arena.terrain.swim_gap(e.position, er, radius_t) <= reach + 0.1 + slack
-	if e.get("swimmer") == true:
+	if e.get("swimmer") == true or e.get("amphibian") == true:
 		return arena.terrain.river_gap(e.position) - er - radius_t <= reach + slack
 	return true
+
+
+## Whether water can come between this troop and `e` (then ask _reachable):
+## either is a water troop, or `e` can swim out from the bank.
+func _water_between(e: Node) -> bool:
+	return swimmer or e.get("swimmer") == true or e.get("amphibian") == true
 
 
 ## Where a hatchery's units come out: front and centre of the building.
@@ -3212,11 +3474,11 @@ func _try_throw() -> bool:
 	_mark_attack()
 	atk_cd = base_interval
 	arena.spawn_projectile(position + Vector2(0.0, -radius_t * float(arena.TILE) * 0.6), pick.position, team,
-		float(spear_cfg["throw_dmg"]), 0.0, "javelin", get_instance_id(), "bolt", false, self,
+		_as_upgraded(float(spear_cfg["throw_dmg"])), 0.0, "javelin", get_instance_id(), "bolt", false, self,
 		float(spear_cfg["throw_speed"]), pick, {"seek": pick})
 	# the short sword until the spear is back: shorter, quicker, ground only
 	spear_away = float(spear_cfg["away_time"])
-	dmg = float(spear_cfg["sword_dmg"])
+	dmg = _as_upgraded(float(spear_cfg["sword_dmg"]))
 	reach = float(spear_cfg["sword_reach"])
 	interval = float(spear_cfg["sword_interval"])
 	hits_air = false
@@ -3237,6 +3499,10 @@ func _tick_frog(delta: float) -> void:
 		moved_this_frame = true
 		return
 	var prey := _frog_prey()
+	if prey == null and riding:
+		# no hops on a back; the leap is how it gets off
+		state = S.IDLE
+		return
 	if prey != null:
 		frog_leaping = true
 		frog_leap_t = 0.0
@@ -3307,7 +3573,7 @@ func _frog_burst() -> void:
 		if not e.has_method("add_poison"):
 			continue
 		if arena.tiles_between(position, e.position) <= r + float(e.get_radius_t()):
-			e.add_poison(float(frog_cfg["poison"]))
+			e.add_poison(_as_upgraded(float(frog_cfg["poison"])))
 	arena.spawn_splash_ring(position, r, team)
 	hp = 0.0
 	# it spent itself: nothing killed it, so nothing (a zombie) gets to raise it
@@ -3356,7 +3622,7 @@ func _attack_spartan() -> void:
 		facing = signf(target.position.x - position.x)
 	var close: bool = shield_hp <= 0.0 and not dagger_cfg.is_empty() and gap <= float(dagger_cfg["reach"])
 	var stab: bool = close and dagger_next
-	var hit: float = float(dagger_cfg["dmg"]) if stab else dmg
+	var hit: float = _as_upgraded(float(dagger_cfg["dmg"])) if stab else dmg
 	_mark_attack()
 	if stab:
 		stab_t = STAB_SHOW
@@ -3379,7 +3645,7 @@ func _attack_spartan() -> void:
 
 func _pack_leader() -> Node:
 	for m in pack["members"]:
-		if is_instance_valid(m) and not m.dead:
+		if is_instance_valid(m) and not m.dead and not m.riding and not m.boarding:
 			return m
 	return null
 
@@ -3387,7 +3653,8 @@ func _pack_leader() -> Node:
 func _pack_alive() -> Array:
 	var out: Array = []
 	for m in pack["members"]:
-		if is_instance_valid(m) and not m.dead:
+		# one on a Nessie's back has left the ring
+		if is_instance_valid(m) and not m.dead and not m.riding and not m.boarding:
 			out.append(m)
 	return out
 
@@ -3459,7 +3726,7 @@ func _tick_pack(delta: float) -> void:
 	for k in n:
 		var idx := (start + k) % n
 		var w = members[idx]
-		if not is_instance_valid(w) or w.dead or w.wolf_lunge:
+		if not is_instance_valid(w) or w.dead or w.wolf_lunge or w.riding or w.boarding:
 			continue
 		if w.stunned > 0.0 or w.knock_time > 0.0 or w.deploy_timer > 0.0:
 			continue
@@ -3670,6 +3937,8 @@ func _ant_marked_foe() -> Node:
 ## Walk toward `goal` at `spd` tiles a second along the river-aware route,
 ## without overshooting it.
 func _step_to(goal: Vector2, spd: float, delta: float, keep_facing: bool = false) -> void:
+	if riding:
+		return
 	var wp: Vector2 = _waypoint(goal)
 	var dir := wp - position
 	if dir.length() < 1.0:
@@ -3699,7 +3968,7 @@ func _can_hit(e: Node) -> bool:
 		return false
 	if arena.is_doomed(e):
 		return false
-	if (swimmer or e.get("swimmer") == true) and not _reachable(e):
+	if _water_between(e) and not _reachable(e):
 		return false
 	return true
 
@@ -3725,7 +3994,7 @@ func _acquire() -> Node:
 				continue
 			if phase2 and not (e.is_building() or e.is_tower()):
 				continue
-			if (swimmer or e.get("swimmer") == true) and not _reachable(e):
+			if _water_between(e) and not _reachable(e):
 				continue
 			var dw: float = arena.tiles_between(position, e.position)
 			if dw > aggro:
@@ -3750,7 +4019,7 @@ func _acquire() -> Node:
 			continue
 		if phase2 and not (e.is_building() or e.is_tower()):
 			continue
-		if (swimmer or e.get("swimmer") == true) and not _reachable(e):
+		if _water_between(e) and not _reachable(e):
 			continue
 		if kind == "dragon" and flying and not e.is_building():
 			continue
@@ -3771,6 +4040,10 @@ func _acquire() -> Node:
 
 func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 	if dead or amount <= 0.0 or invincible:
+		return
+	if ferry != null and ferry.carrying():
+		# the rider takes it instead, scaled and shielded as the rider's own hit
+		ferry.pass_on(amount, from, attacker)
 		return
 	# Food Chain: a relic's tribe bonus for the attacker (1.0 almost always)
 	var tm: float = arena.tribe_mult(attacker, self)
@@ -3852,6 +4125,152 @@ func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 		_die()
 
 
+# ----------------------------------------------------- on a Nessie's back
+
+## Whether this troop could jump onto a back right now: a ground troop of
+## flesh, landed, and not in the middle of something it is committed to.
+func can_board() -> bool:
+	if dead or riding or boarding or ferry != null or age < board_after:
+		return false
+	if is_building() or flying or airborne or phase2 or bool(DDCard.get_card(kind).get("swims", false)):
+		return false
+	if held or untargetable or dropping or deploy_timer > 0.0 or stunned > 0.0 or knock_time > 0.0:
+		return false
+	if amphibian and arena.in_water(self):
+		# swimming, he is no troop on foot
+		return false
+	return not _committed() and gulp_s < 0.0
+
+
+## In a leap, dash or dodge: its body is going somewhere by itself.
+func _committed() -> bool:
+	return dash_phase != 0 or leaping or jumping or dodging or frog_leaping or devour_phase != 0
+
+
+func _mount_alive() -> bool:
+	return is_instance_valid(mount) and not mount.dead
+
+
+## Off the ground toward (or off) `carrier`: out of the fight until it lands.
+func begin_hop(carrier: Node) -> void:
+	mount = carrier
+	boarding = true
+	held = true
+	invincible = true
+	untargetable = true
+	swallowed = true
+	z_index = 40
+	target = null
+	state = S.IDLE
+	wolf_lunge = false
+	frog_hop_t = 0.0
+	_end_charge()
+	if not roll_cfg.is_empty():
+		roll_level = 0
+		roll_timer = 0.0
+		speed = ground_speed
+	arena.roster_ver += 1
+
+
+func end_hop() -> void:
+	mount = null
+	boarding = false
+	held = false
+	invincible = false
+	untargetable = false
+	swallowed = false
+	knock_time = 0.0
+	knock_vel = Vector2.ZERO
+	rotation = 0.0
+	z_index = 5
+	arena.roster_ver += 1
+
+
+## The jump cut short: down where it jumped from (or was headed, going ashore).
+func abort_hop() -> void:
+	end_hop()
+	position = board_from
+
+
+func mount_up(carrier: Node, lift: float) -> void:
+	mount = carrier
+	riding = true
+	untargetable = true
+	own_radius = radius_t
+	# its reach is measured from the edge of the shell it stands on
+	radius_t = maxf(radius_t, float(carrier.radius_t))
+	seat_lift = lift
+	position = carrier.position
+	facing = carrier.facing
+	z_index = int(carrier.z_index) + 1
+	arena.roster_ver += 1
+
+
+## Off the back, where the carrier is. `again`: seconds before it may climb
+## onto one again (the card's, unless given).
+func dismount(again: float = -1.0) -> void:
+	if not riding:
+		return
+	riding = false
+	radius_t = own_radius
+	seat_lift = 0.0
+	# Penny's fade is the one thing that stays untargetable off the back
+	untargetable = dodging
+	z_index = 5
+	var wait := again
+	if is_instance_valid(mount):
+		mount.ferry.released()
+		if wait < 0.0:
+			wait = float(mount.ferry.cfg["again"])
+	board_after = age + maxf(0.0, wait)
+	mount = null
+	arena.roster_ver += 1
+
+
+## The rider's check at the start of each tick: whatever throws its own body
+## (a leap, a dash, taking off, turning coat) takes it off the back.
+func _keep_seat() -> void:
+	if not _mount_alive():
+		dismount()
+		return
+	position = mount.position
+	if flying or airborne or phase2 or _committed():
+		dismount()
+
+
+## However it is moved (its own step, a shove, the crowd, Penny's grab, the
+## boulder's pull), a water troop stays on the board, one that stays afloat in
+## the water, and a carrier takes its rider along.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_READY and (swimmer or amphibian):
+		# where it was put down, before anything can move it
+		_keep_in_bounds()
+	if what != NOTIFICATION_LOCAL_TRANSFORM_CHANGED:
+		return
+	if (swimmer or amphibian) and not swallowed and not dead:
+		# (in Ammit's throw it is over the land)
+		_keep_in_bounds()
+	if ferry != null and ferry.carrying():
+		ferry.rider.position = position
+
+
+# --------------------------------------------------------------- the speargun
+
+## His spear has struck (or missed) at `at`: reeled in from there.
+func spear_landed(at: Vector2) -> void:
+	if dead:
+		return
+	spear_at = at
+	spear_cd = maxf(atk_cd, 0.05)
+
+
+## Where his line leaves the gun, on screen (picture only).
+func speargun_muzzle() -> Vector2:
+	var px: float = (own_radius if riding else radius_t) * float(arena.TILE)
+	var swimming: bool = amphibian and arena.in_water(self)
+	return position + DDArt.scuba_muzzle(px * 1.15, facing, swimming) + Vector2(0.0, -seat_lift)
+
+
 ## Flammenmeister's warmth on a friendly unit.
 func start_regen(rate: float, seconds: float) -> void:
 	if dead:
@@ -3903,6 +4322,8 @@ func hit_by_hero(amount: float, stun_seconds: float) -> void:
 
 
 func _enter_phase2() -> void:
+	if riding:
+		dismount()
 	phase2 = true
 	team = 1 - team
 	arena.roster_ver += 1
@@ -3931,8 +4352,12 @@ func hatch_count() -> int:
 func _die() -> void:
 	if dead:
 		return
+	if riding:
+		dismount()
 	dead = true
 	arena.roster_ver += 1
+	if ferry != null:
+		ferry.drop_all()
 	if gulp_victim != null:
 		_drop_gulp()
 	if drone_team >= 0:
@@ -3956,7 +4381,7 @@ func _die() -> void:
 	# death blast (snowman): damage + slow around the corpse
 	var da: Dictionary = DDCard.get_card(kind).get("death_aoe", {})
 	if not da.is_empty():
-		arena.death_aoe(position, float(da["radius"]), float(da["dmg"]),
+		arena.death_aoe(position, float(da["radius"]), _as_upgraded(float(da["dmg"])),
 			float(da["slow"]), float(da["slow_time"]), team)
 	# an egg hatches where it stood, however it went (timer or damage)
 	var hatch_kind := String(DDCard.get_card(kind).get("hatch", ""))
@@ -3994,7 +4419,7 @@ func _die() -> void:
 			if dir.length() < 0.01:
 				dir = Vector2(0, -1)
 			dir = dir.normalized()
-		arena.spawn_boulder(position, dir, team)
+		arena.spawn_boulder(position, dir, team, upgrade_by)
 	# the Lich lets his souls go: they fly out into a circle (and a pentagram)
 	# around where he fell and stand up as skeletons
 	if not souls_cfg.is_empty():
@@ -4020,7 +4445,7 @@ func _die() -> void:
 
 
 func _draw() -> void:
-	var px: float = radius_t * arena.TILE
+	var px: float = (own_radius if riding else radius_t) * arena.TILE
 	if headless:
 		# the male mantis's body, fallen on its side where he was eaten
 		draw_set_transform(Vector2(0.0, px * 0.35), -facing * PI * 0.42, Vector2.ONE)
@@ -4029,7 +4454,7 @@ func _draw() -> void:
 		return
 	if kind == "dragon" and flying:
 		_draw_fire_breath(px)
-	var lift := 0.0
+	var lift := seat_lift
 	if flying:
 		lift = 18.0 + sin(clock * 2.2) * 3.0
 		draw_set_transform(Vector2(0, px * 0.55), 0.0, Vector2(1.0, 0.42))
@@ -4072,6 +4497,12 @@ func _draw() -> void:
 		lift = sin(df * PI) * float(arena.TILE) * 1.4
 		draw_set_transform(Vector2(0, px * 0.6), 0.0, Vector2(1.0, 0.4))
 		draw_circle(Vector2.ZERO, px * (0.9 - 0.4 * sin(df * PI)), Color(0.05, 0.06, 0.1, 0.3))
+	elif breach_t >= 0.0:
+		# the Dolphin clear of the water, its shadow left on it
+		var up: float = breach_height()
+		lift = up * float(charge_cfg["breach"]["height"]) * float(arena.TILE)
+		draw_set_transform(Vector2(0, px * 0.6), 0.0, Vector2(1.0, 0.4))
+		draw_circle(Vector2.ZERO, px * (0.9 - 0.35 * up), Color(0.05, 0.06, 0.1, 0.3))
 	elif leaping:
 		# Laniakea going up to meet a flyer: an arc that ends at flying height
 		var lf: float = clampf(leap_t / maxf(0.1, float(sword_cfg["leap_time"])), 0.0, 1.0)
@@ -4269,6 +4700,30 @@ func _draw() -> void:
 	elif kind == "mantisshrimp":
 		DDArt.mantis_shrimp(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
 			"wind": punch_wind(), "punch": punch_t / PUNCH_SHOW}, ink)
+	elif kind == "dolphin":
+		# picture only: nose up out of the water, over, and in head first
+		var air := -1.0
+		if breach_t >= 0.0:
+			air = clampf(breach_t / float(charge_cfg["breach"]["time"]), 0.0, 1.0)
+		DDArt.dolphin(self, px * 1.25, facing, clock, {"swim": moved_this_frame, "charge": charge_pose,
+			"air": air, "ram": attack_stretch / ATTACK_STRETCH}, ink)
+	elif kind == "scuba":
+		# picture only: flat out and finning in water, flapping along on land;
+		# the gun is empty until the spear is all the way back
+		DDArt.scuba(self, px * 1.15, facing, clock, {"swim": amphibian and arena.in_water(self),
+			"move": moved_this_frame, "empty": atk_cd > 0.0}, ink)
+	elif kind == "groupers":
+		# picture only: the tail beats as it swims, the mouth opens on a bite
+		DDArt.grouper(self, px * 1.15, facing, clock + float(get_instance_id() % 7) * 0.4, {"swim": moved_this_frame,
+			"bite": attack_stretch / ATTACK_STRETCH}, ink)
+	elif kind == "nessie":
+		# picture only: the flippers rear as the next slap comes due and come
+		# down on it; the mouth opens on the beam
+		var rear := 0.0
+		if ferry.flippers and state == S.ATTACK:
+			rear = clampf(1.0 - atk_cd / FLIP_WINDUP, 0.0, 1.0)
+		DDArt.nessie(self, px, facing, clock, {"swim": moved_this_frame, "rear": rear,
+			"slap": flip_t / FLIP_SHOW, "beam": beam_t / BEAM_SHOW}, ink)
 	elif kind == "shrimp":
 		# the claw cocked open, slammed shut on a snap (the flash at its tip)
 		var snap := -1.0
@@ -4442,19 +4897,30 @@ func _draw() -> void:
 		var ext: float = clampf(wp / 0.35, 0.0, 1.0)
 		if wp > 0.7:
 			ext = 1.0 - clampf((wp - 0.7) / 0.3, 0.0, 1.0)
-		DDArt.snake_lash(self, DDArt.gilgamesh_hand(px, facing), whip_to - position, ext,
+		DDArt.snake_lash(self, DDArt.gilgamesh_hand(px, facing) + Vector2(0.0, -seat_lift), whip_to - position, ext,
 			clock, px * 0.2, arena.team_color(int(team)), ink)
 	if beam_t > 0.0:
-		# the Nekomancer's beam, staff tip to target, in her team's colour
+		# the Nekomancer's beam, staff tip to target, in her team's colour; the
+		# Shelled Nessie's, out of her mouth, in her card's
 		var bf: float = beam_t / BEAM_SHOW
-		var from: Vector2 = DDArt.neko_staff_tip(px, facing)
+		var from: Vector2 = DDArt.nessie_mouth(px, facing) if kind == "nessie" else DDArt.neko_staff_tip(px, facing)
+		from.y -= seat_lift
 		var to: Vector2 = beam_to - position
-		var bc: Color = arena.team_color(int(team))
+		var bc: Color = beam_color if beam_color.a > 0.0 else arena.team_color(int(team))
 		draw_line(from, to, Color(bc.r, bc.g, bc.b, 0.35 * bf), px * 0.55 * bf + 2.0, true)
 		draw_line(from, to, Color(bc.lightened(0.3).r, bc.lightened(0.3).g, bc.lightened(0.3).b, 0.9 * bf), px * 0.22 * bf + 1.0, true)
 		draw_line(from, to, Color(1.0, 1.0, 1.0, 0.85 * bf), 1.2, true)
 		draw_circle(to, px * (0.25 + 0.3 * (1.0 - bf)), Color(bc.r, bc.g, bc.b, 0.5 * bf))
 		draw_circle(from, px * 0.22 * bf + 1.0, Color(1.0, 1.0, 1.0, 0.8 * bf))
+	for s in splashes:
+		# where the Dolphin left the water or went back in
+		DDArt.water_splash(self, (s[0] as Vector2) - position + Vector2(0.0, px * 0.5), px, float(s[1]) / SPLASH_SHOW)
+	if spear_at != Vector2.INF and atk_cd > 0.0:
+		# the spear on its way back along its line as the cooldown runs out
+		var gun: Vector2 = speargun_muzzle() - position
+		var back: Vector2 = gun.lerp(spear_at - position, clampf(atk_cd / spear_cd, 0.0, 1.0))
+		draw_line(gun, back, DDArt.SPEAR_LINE, 1.2, true)
+		DDArt.gun_spear(self, back, (back - gun).angle())
 	if staff_anim_t > 0.0:
 		var tile_px: float = float(arena.TILE)
 		var sp: float = 1.0 - staff_anim_t / STAFF_SHOW

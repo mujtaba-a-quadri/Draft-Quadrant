@@ -6,7 +6,9 @@ extends RefCounted
 ## Each half has a style, picked from its commander by `arena.apply_terrain()`:
 ##   "plain"   no water but the river (elites, and `--terrain=plain`)
 ##   "channel" one tile of water from each side tower's outer flank down to the
-##             river (every commander but the jelly)
+##             river (every commander but the jelly). When one of those side
+##             towers falls, a channel opens from it through the ruin to the
+##             commander's tower with a right angle turn (add_ruin_channel).
 ##   "flood"   the Celestial Jelly: the whole half is water except an island two
 ##             tiles deep along the river (its last two tiles at either edge are
 ##             water too, joining the flood to the river) and a one tile pier
@@ -20,8 +22,10 @@ extends RefCounted
 ##                  in flood water (not the island, a pier or a channel) they
 ##                  wade, which slows them (arena.WADE_SLOW) and puts out a burn.
 ##   water troops (`swims` on the card): only in water, which is the river
-##                  (under the bridges too), a channel, the flood and under a
-##                  pier. They path through it on a tile grid (AStarGrid2D).
+##                  (under the bridges too), a channel (a ruin's too), the flood
+##                  and under a pier. They path through it on a tile grid (AStarGrid2D).
+##   amphibians (`amphibian` on the card, the Scuba Spearman): anywhere on the
+##                  board, land or water, straight at their goal, never slowed.
 ## With both halves plain `active` is false and nothing here changes anything:
 ## water troops walk on land like everyone else.
 
@@ -41,9 +45,16 @@ var swim_tiles := {}
 var nearest_swim := {}
 var shore_dist := {}
 var astar: AStarGrid2D = null
+## per tile asked about (wet_point): the few swim tiles that can be nearest to
+## a point in it
+var _wet_near := {}
 ## per team: the bridges laid from fallen side towers to the commander, each
 ## [x0, x1, y0, y1] like the piers
 var ruin_bridges := [[], []]
+## per team: the channels opened from fallen side towers to the commander, each
+## {"leg": along the tower's front row, "stem": the turn up to the commander,
+## "left": from the left side tower}, the two rects [x0, x1, y0, y1]
+var ruin_channels := [[], []]
 
 
 func setup(a, styles: Array) -> void:
@@ -121,6 +132,40 @@ func _piers(team: int) -> Array:
 	return out
 
 
+## A side tower at column `col` has fallen: its half's way to the commander
+## opens, a bridge over the flood or a channel through dry ground.
+func tower_fell(team: int, col: float) -> void:
+	match String(style[team]):
+		FLOOD:
+			add_ruin_bridge(team, col)
+		CHANNEL:
+			add_ruin_channel(team, col)
+
+
+## A channelled side's tower at column `col` has fallen: water from its channel
+## through the ruin's river-side half and on along that row, then a right angle
+## to the commander's tower. Whole tiles, as swimmers path by tile: the turn is
+## the commander's column on the ruin's side of the middle line, so both fallen
+## make a T with a stem as wide as the commander's tower.
+func add_ruin_channel(team: int, col: float) -> void:
+	if style[team] != CHANNEL:
+		return
+	var left: bool = col < CROWN_COL
+	for c in ruin_channels[team]:
+		if bool(c["left"]) == left:
+			return
+	var row := _tower_row(team)
+	var crow := _crown_row(team)
+	var y0: float = row if team == 1 else row - 1.0
+	var x0: float = CROWN_COL - 1.0 if left else CROWN_COL
+	var leg: Array = [col - 1.0, CROWN_COL, y0, y0 + 1.0] if left else [CROWN_COL, col + 1.0, y0, y0 + 1.0]
+	# up to the commander's near edge (its body spans a tile either way)
+	var stem: Array = [x0, x0 + 1.0, crow + 1.0, y0] if team == 1 else [x0, x0 + 1.0, y0 + 1.0, crow - 1.0]
+	(ruin_channels[team] as Array).append({"leg": leg, "stem": stem, "left": left})
+	# new water: the swim grid and the shore distances follow
+	_build()
+
+
 ## A flooded side's tower at column `col` has fallen: decking over the ruin
 ## (its 2 x 2, so the pier runs on), then one tile wide along the tower's row
 ## to the commander's column, and a right angle turn straight to the
@@ -157,6 +202,13 @@ func _in_channel(team: int, x: float, y: float) -> bool:
 		return false
 	for r in _channels(team):
 		if _in(r, x, y):
+			return true
+	return _in_ruin_channel(team, x, y)
+
+
+func _in_ruin_channel(team: int, x: float, y: float) -> bool:
+	for c in ruin_channels[team]:
+		if _in(c["leg"], x, y) or _in(c["stem"], x, y):
 			return true
 	return false
 
@@ -230,6 +282,43 @@ func channel_out(mid: float) -> float:
 	return -1.0 if mid < float(arena.GRID_W) * 0.5 else 1.0
 
 
+## The way off a ruin's channel (or off the junction where it leaves a tower's
+## own), which runs either way and turns: toward the nearest dry tile beside
+## this one, never the commander's own. Zero wherever the straight rule does
+## (arena._shove_off_channel).
+func ruin_bank(world: Vector2) -> Vector2:
+	var p := _xy(world)
+	var team := half_of(p.y)
+	if team < 0 or (ruin_channels[team] as Array).is_empty():
+		return Vector2.ZERO
+	if not _in_ruin_channel(team, p.x, p.y):
+		if not _in_ruin_channel(team, p.x - 1.0, p.y) and not _in_ruin_channel(team, p.x + 1.0, p.y):
+			return Vector2.ZERO
+	var here := Vector2i(int(floorf(p.x)), int(floorf(p.y)))
+	var f := p - Vector2(here)
+	var ahead := 1 if team == 1 else -1
+	var out := 1 if p.x >= CROWN_COL else -1
+	var crown := Vector2(CROWN_COL, _crown_row(team))
+	var best := Vector2i.ZERO
+	var best_d := INF
+	# on a tie: toward the river, then outward
+	for d in [Vector2i(0, ahead), Vector2i(out, 0), Vector2i(-out, 0), Vector2i(0, -ahead)]:
+		var n: Vector2i = here + d
+		if swim_tiles.has(n) or not arena.valid_tile(n) or crown.distance_to(Vector2(n) + Vector2(0.5, 0.5)) < 1.0:
+			continue
+		var edge: float
+		if d.x != 0:
+			edge = 1.0 - f.x if d.x > 0 else f.x
+		else:
+			edge = 1.0 - f.y if d.y > 0 else f.y
+		if edge < best_d - 0.01:
+			best = d
+			best_d = edge
+	if best == Vector2i.ZERO:
+		return Vector2.ZERO
+	return (arena.tile_center(float(best.x), float(best.y)) - arena.tile_center(0.0, 0.0)).normalized()
+
+
 ## How far a point out in the river is from the nearer bank, in tiles (0 out of
 ## the river or on a bridge): the closest a ground troop's middle can come.
 func river_gap(world: Vector2) -> float:
@@ -270,6 +359,7 @@ func _build() -> void:
 	swim_tiles.clear()
 	nearest_swim.clear()
 	shore_dist.clear()
+	_wet_near.clear()
 	astar = AStarGrid2D.new()
 	astar.region = Rect2i(0, 0, arena.GRID_W, arena.GRID_H)
 	astar.cell_size = Vector2.ONE
@@ -302,12 +392,15 @@ func _build() -> void:
 
 # -------------------------------------------------------------------- swimming
 
-## The nearest swim tile to a world point.
+## The nearest swim tile to a world point, on the board or off it
+## (`nearest_swim` only has the board's own tiles).
 func nearest_swim_tile(world: Vector2) -> Vector2i:
 	var t: Vector2i = arena.tile_of(world)
 	if swim_tiles.has(t):
 		return t
-	return nearest_swim.get(t, t)
+	if nearest_swim.has(t) or swim_tiles.is_empty():
+		return nearest_swim.get(t, t)
+	return arena.tile_of(wet_point(world))
 
 
 ## How close (edge to edge, in tiles) a water troop of radius `r` can come to a
@@ -321,13 +414,60 @@ func swim_gap(world: Vector2, br: float, r: float) -> float:
 	return maxf(0.0, d - 0.5 - br - r)
 
 
+## The closest a swimmer's middle can come to `world`: that point of water, a
+## hair inside its tile's edge. Exact, where swim_gap is by the tile (which is
+## half a tile out for a 2 x 2 building, sat on a corner between four).
+func wet_point(world: Vector2) -> Vector2:
+	if swim_tiles.is_empty() or swim_ok(world):
+		return world
+	var p := _xy(world)
+	var cell := Vector2i(int(floorf(p.x)), int(floorf(p.y)))
+	if not _wet_near.has(cell):
+		_wet_near[cell] = _could_be_nearest(cell)
+	var best := p
+	var best_d := INF
+	for s in _wet_near[cell]:
+		var q := p.clamp(Vector2(s) + Vector2(WET_INSET, WET_INSET), Vector2(s) + Vector2(1.0 - WET_INSET, 1.0 - WET_INSET))
+		var d := p.distance_squared_to(q)
+		if d < best_d - 0.0001:
+			best_d = d
+			best = q
+	return arena.tile_center(best.x, best.y)
+
+
+## The swim tiles that can be nearest to some point of tile `cell`: none whose
+## nearest is further than another's farthest. A handful, where all the water
+## is hundreds (troops ask every tick, from a new spot each time).
+func _could_be_nearest(cell: Vector2i) -> Array:
+	var lows: Array = []
+	var cap := INF
+	for s in swim_tiles:
+		var lo := Vector2(s - cell) + Vector2(WET_INSET, WET_INSET)
+		var hi := Vector2(s - cell) + Vector2(1.0 - WET_INSET, 1.0 - WET_INSET)
+		# from the unit square to that tile's: at the least, and at the most
+		var near := Vector2(maxf(maxf(lo.x - 1.0, -hi.x), 0.0), maxf(maxf(lo.y - 1.0, -hi.y), 0.0))
+		var far := Vector2(maxf(maxf(lo.x, 1.0 - hi.x), 0.0), maxf(maxf(lo.y, 1.0 - hi.y), 0.0))
+		cap = minf(cap, far.length_squared())
+		lows.append([s, near.length_squared()])
+	var out: Array = []
+	# in swim_tiles' order, which settles ties
+	for l in lows:
+		if float(l[1]) <= cap + 0.01:
+			out.append(l[0])
+	return out
+
+
+const WET_INSET := 0.02
+
+
 ## Where a water troop at `from` heads next on its way to `goal`: through the
 ## water, to the swim tile nearest the goal. Stranded on land, it makes for the
-## nearest water.
-func swim_point(from: Vector2, goal: Vector2) -> Vector2:
+## nearest water. `round_corners`: never a last leg across a corner of land (it
+## would creep along the bank toward a goal at the water's edge).
+func swim_point(from: Vector2, goal: Vector2, round_corners: bool = false) -> Vector2:
 	var ft: Vector2i = arena.tile_of(from)
 	if not swim_tiles.has(ft):
-		var n: Vector2i = nearest_swim.get(ft, ft)
+		var n := nearest_swim_tile(from)
 		return arena.tile_center(float(n.x) + 0.5, float(n.y) + 0.5)
 	var gt := nearest_swim_tile(goal)
 	if gt == ft:
@@ -343,7 +483,7 @@ func swim_point(from: Vector2, goal: Vector2) -> Vector2:
 			pick = path[k]
 		else:
 			break
-	if pick == gt and swim_tiles.has(arena.tile_of(goal)):
+	if pick == gt and swim_tiles.has(arena.tile_of(goal)) and (not round_corners or _wet_line(from, goal)):
 		return goal
 	return arena.tile_center(float(pick.x) + 0.5, float(pick.y) + 0.5)
 
@@ -401,6 +541,32 @@ func channel_draw() -> Array:
 			var flow: Vector2 = (arena.tile_center(mid, toward) - arena.tile_center(mid, _tower_row(team))).normalized()
 			var inner: Array = [float(r[0]) + CHANNEL_STONE, float(r[1]) - CHANNEL_STONE, float(r[2]), float(r[3])]
 			out.append([_rect(r), flow, _rect(inner)])
+		out.append_array(_ruin_channel_draw(team))
+	return out
+
+
+## A ruin's channels for channel_draw: the water runs from the commander round
+## the turn to the tower's old channel, each piece reaching into the next so
+## the joins show no stone (nor the middle of the stem with both fallen).
+func _ruin_channel_draw(team: int) -> Array:
+	var out: Array = []
+	var both: bool = (ruin_channels[team] as Array).size() > 1
+	var s := CHANNEL_STONE
+	for c in ruin_channels[team]:
+		var left: bool = c["left"]
+		var l: Array = c["leg"]
+		var m: Array = c["stem"]
+		var sx0: float = float(m[0]) + (0.0 if both and not left else s)
+		var sx1: float = float(m[1]) - (0.0 if both and left else s)
+		var ly0: float = float(l[2]) + s
+		var ly1: float = float(l[3]) - s
+		var leg_in: Array = [float(l[0]) - s, sx1, ly0, ly1] if left else [sx0, float(l[1]) + s, ly0, ly1]
+		var stem_in: Array = [sx0, sx1, float(m[2]), ly1] if team == 1 else [sx0, sx1, ly0, float(m[3])]
+		var origin: Vector2 = arena.tile_center(0.0, 0.0)
+		var along: Vector2 = (arena.tile_center(-1.0 if left else 1.0, 0.0) - origin).normalized()
+		var down: Vector2 = (arena.tile_center(0.0, 1.0 if team == 1 else -1.0) - origin).normalized()
+		out.append([_rect(l), along, _rect(leg_in)])
+		out.append([_rect(m), down, _rect(stem_in)])
 	return out
 
 

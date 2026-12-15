@@ -247,6 +247,10 @@ func _draw() -> void:
 	var col: Color = area.team_color(int(team))
 	if dead:
 		var wall := Color(0.5, 0.48, 0.46)
+		if not crown and area != null and String(area.terrain.style[team]) == "channel":
+			# a channel runs through the river-side half of the ruin: the rubble
+			# lies on the back half
+			draw_set_transform(Vector2(w * (0.27 if team == 1 else -0.27), 0.0), 0.0, Vector2(0.5, 1.0))
 		draw_rect(Rect2(-w * 0.5, h * 0.12, w, h * 0.38), wall, true)
 		draw_rect(Rect2(-w * 0.5, h * 0.12, w, h * 0.38), DDArt.OUTLINE, false, 2.5)
 		for i in 3:
