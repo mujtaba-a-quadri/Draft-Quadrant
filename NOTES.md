@@ -775,7 +775,11 @@ survives `reload_current_scene()`, which is how a run moves between fights.
   pushed `LIFT_PX` away from the origin, grown `GROW`, shadowed, drawn over the
   axes. Match / Run set `Run.menu_choice` and change scene; Collection opens a
   `DDCardGrid` (now with `cols` / `aspect` vars: 6 columns, 1.4 tall) plus a
-  large `draw_full` preview on click; Exit quits. CLI flags in `SKIP_FLAGS` jump
+  large `draw_full` preview on click; above the cards a RELICS section
+  (`DDCardGrid.set_relics`: every relic in `relic_db` order, `RELIC_COLS` 8 to a
+  row, medal + name straight on the paper (no tile; the hovered one is outlined),
+  "<commander>'s own" under a starter, the text in a box on hover; it scrolls with the cards and the type filters leave it alone; the
+  debug shelf passes no relics and has no section); Exit quits. CLI flags in `SKIP_FLAGS` jump
   straight to the arena. Preview: `res://scenes/title_mock.tscn` writes
   `mockups/title/*.png`. Renaming the project (`config/name`) moves `user://`,
   so the saved volume starts fresh once.
@@ -989,6 +993,11 @@ route planning at the start; that is the thing to avoid, without falling back to
 * **At zero it is a no-op bit for bit** (`scale_hit` returns the amount untouched): botsim seed 3 was
   byte-identical with `scale_hit` bypassed. `bot._dps_of` adds its side's Puissance per hit.
 * Debug: Tab view, P / O (+Shift for player 2). Badge: `DDArt.scaling_badges` over the commander.
+* Debug relics: Tab view, R (`arena.toggle_relic_shelf`): `relic_shelf`, a second `DDCardGrid` with no
+  kinds and every relic (`relics_only()`: no filter buttons, no CARDS heading, `relic_pressed` signal,
+  `held_relics` outlined in gold), where the card shelf goes; opening either closes the other. A click is
+  `debug_toggle_relic(id)`: taken into `relics[0]` (and `Run.relics` in a run) with `_apply_relic_start`
+  run for it, or given back from both (start bonuses already given stay). `--scenario=relicshelf`.
 * Not done: sources (power cards, relics, elite ramps), bosses' own badges, damage-number tint.
 
 ## 14. Relics and Dominion cards (built)
@@ -1013,6 +1022,38 @@ route planning at the start; that is the thing to avoid, without falling back to
   `DDBot._play_dominion` (gold >= cost + 3, on their own king). Bot sim after: seed 3 `winner=1 time=135.0
   hp0=318 hp1=578`, seed 4 `winner=0 time=135.0 hp0=537 hp1=500` (seed 3 before: `winner=1 time=83.4`).
 * Check: `--scenario=relics --log` (add `--shots=<dir>` for the column at 2 columns).
+* **The 2026-12-14 seven** (`relic_db.gd` header lists the fields; tests in `tests/test_new_relics.gd`,
+  picture `--scenario=newrelics --shots=<dir>`):
+  * **Charging relics** (`charge {every, gives}`): `arena.relic_charge[team][id]` fills in `_tick_relics`
+    and holds full; `_charged(team, gives)` / `_spend_charge` use it; the ring is `relic_charge_frac`.
+    New Shoes and the Stun Grenade fire in `_relics_troop_played` (end of `deploy`, troop cards only,
+    the bodies that card put down); the Recycle Bin in `_relics_discarded` (from `draw_card` when a full
+    hand drops its leftmost card, the only discard there is).
+  * **Haste** is a third status (`DDUnit.Status.HASTE`, `haste()`, `haste_amount` / `haste_time`): it
+    clears and is cleared by slow and burn like they clear each other, so wading in the jelly's flood
+    ends it too. Every walking speed goes through `unit._speed_mult()` (the old slow expression, bit for
+    bit when there is no haste). Drawn green where slow is blue.
+  * **Stun Grenade** is `unit.grenade_stun` (seconds) + `grenade_radius` (1.5, the relic's `radius`), not
+    a status. `_die` calls `arena.grenade_blast` on any death (no killer needed, like the snowman's
+    `death_aoe`, with the same reach rule: centre within radius + half the victim's radius): every enemy
+    in `enemy_units` with a `stunned` field (Shiesty too) is stunned, no damage, a yellow `DDBurst`.
+    One body of the card gets it.
+  * **Food Chain**: `arena.tribe_mult(attacker, victim)` in `unit.take_damage`, before `scale_hit`. Only
+    a `DDUnit` attacker on a `DDUnit` victim; burn, poison and the drone come with no attacker and are
+    not raised. "Animal" is Beast, Reptile, Bug, Aquatic (not Dragon or Divine): my call.
+  * **Sacrificial Altar**: `arena.unit_died(u)` from `unit._die`, any unit either side; a trap's removal
+    or the male mantis's `lose_head` skip `_die` and so heal nothing.
+  * **Book of Insults**: `arena.insult_target(u)` first thing in `unit._acquire`, and the mid-walk
+    retarget switches to it whatever the distance. Only the generic targeting: units that pick their
+    own (`_tick_pack` / `_pack_prey`, `_frog_prey`, greatsword, needle, `_drake_prey`) are not
+    insulted; ants call `_acquire`, and `_can_hit` (the filter) keeps them to buildings.
+  * **Gold Gambler Chip**: `Run.can_gamble()` / `gamble_reward()` (seeded "gamble:seed:y:x", so no
+    reroll), `gambled` 0 / 1 lost / 2 won, `gamble_relic` (a won gamble gets one relic, then
+    `take_enemy_relic` leaves the reward open for `steal_card` and the card reward). Reward screen: a
+    Gamble button under the two paths, phase "flip" (the chip spins `FLIP_TIME`), then "path" with
+    `gamble_won` (relic first; the raid stays shut until it is taken) or "bust" (Continue).
+  * Adding seven relics to `award_pool()` changes which relics a given run seed awards and which the
+    enemy brings (both shuffle that pool).
 
 ## 15. Water: the jelly's flood and the channels (built 2026-12-14)
 
@@ -1022,23 +1063,31 @@ route planning at the start; that is the thing to avoid, without falling back to
   `plain` for an elite's half and everywhere under `--terrain=plain`.
   `arena._terrain_styles()` decides, `_build_board_state` builds it before the
   towers (the jelly's side towers at `side_tower_cols("flood")` = 6 / 12), and
-  `arena.apply_terrain()` restyles and walks the side towers over when the
-  commanders change after the board was built (the bot sim, `_start_elite_clock`,
-  tests, `--scenario=terrain`).
+  `arena.apply_terrain()` restyles when the commanders change after the board
+  was built (the bot sim, `_start_elite_clock`, tests, `--scenario=terrain`).
+  The jelly's side towers stand where everyone's do (5 / 13), so each pier runs
+  in line with its river bridge.
 * **Geometry, tile space** (x column, y row; continuous for ground, whole tiles
   for swimmers): channel = the column outside each side tower (3 and 14), from
   the tower's back edge to the river; flood = the half less the island (two
   rows against the river, columns 2-15) and the piers (`PIER_HALF` 0.5 either
   side of the tower's middle line, island to tower). The river (under the
   bridges too) is always water for swimmers.
+* **Ruin bridges**: `arena.on_tower_destroyed` calls
+  `terrain.add_ruin_bridge(team, col)` for a `DDTower` on a flooded half. It adds
+  three rects to `ruin_bridges[team]`, which `_piers()` returns with the piers (so
+  wading, `on_pier`, collisions and drawing all pick them up): a 2 x 2 deck
+  over the ruin, a one tile leg along the tower's row to `CROWN_COL` 9, and a
+  leg from there to the commander's near edge. Both fallen make a T. Swimmers
+  pass under (the swim grid does not change).
 * **Ground troops**: `unit._gate_step` after every `_move` / `_step_to` keeps
   them out of river water (only on a board with water: the plain board must stay
   byte-identical, and on it troops chasing a flyer over the river still step in).
   Shoves, leaps and hops are not gated; a body put in the river walks out freely.
   `_wade()` (from the status tick) and the copy in `shiesty.gd` apply Slow
-  `arena.WADE_SLOW` 0.4 for `WADE_TIME` 0.25 s each tick in flood water; a burn
-  is left alone (water is not a cure for fire, and one status at a time would
-  make every burn useless on the jelly's half), a stronger slow is kept.
+  `arena.WADE_SLOW` 0.4 for `WADE_TIME` 0.25 s each tick in flood water. The
+  water puts a burn out (the Slow replaces it, as any slow does; so a burn
+  never lasts on a wading troop); a stronger slow is kept.
 * **Water troops**: `swims` on the card (Pistol and Mantis Shrimp), read as
   `unit.swimmer` = `arena.swims(kind)` in `setup()` (false on a plain board).
   `_waypoint` sends them along `terrain.swim_point` (AStarGrid2D over the swim
@@ -1055,11 +1104,29 @@ route planning at the start; that is the thing to avoid, without falling back to
   never touch; a swimmer that moved last tick in a channel shoves a ground troop
   in that channel sideways (`_shove_off_channel`, toward the nearer bank,
   outward on a tie) and does not give ground itself.
-* **Drawing**: `arena_draw._terrain_water` (the river's colour, glints) before
-  the river, the piers after the bridges.
-* **Checks**: `tests/test_terrain.gd` (8 tests);
-  `--scenario=terrain --shots=<abs dir>` (goblin vs jelly, a shrimp in each
-  channel, one picture). Bot sim with `--terrain=plain` is byte-identical to
+* **Drawing**: `arena_draw._terrain_water` (the flood, still water after
+  `musictoreplace/PixelArtWater-1425556536.gif`: a 96 x 96 wrapping Voronoi
+  "caustic" net baked once per `WATER` colour by `_caustics` into a static
+  texture (own integer hash `_hash01`, no RNG), scaled 3x nearest and tiled
+  from the board's corner; a two-band pale fringe round `terrain.island_rects()`;
+  white glints at fixed spots that twinkle on `clock`. **Ripples**: a troop that
+  lands (`dropping` -> false in `unit.gd`) in flood water calls
+  `arena.spawn_ripple`; `arena.ripples` holds [pos, clock], pruned in
+  `_process`, drawn by `_ripples`: `RIPPLE_RINGS` 3 rings `RIPPLE_GAP` 0.45 s
+  apart, each growing to `RIPPLE_MAX` 4 tiles across over `RIPPLE_TIME` 3.2 s,
+  fading out as it gets there. Picture only: bot-sim lines unchanged) and `_channels`
+  (the river in `_board` uses the same net, baked for `WATER.darkened(RIVER_DARKEN)`
+  0.25, the deep water no ground troop wades, tiled by `_tile_texture` from an
+  origin that slides `RIVER_FLOW` 26 px/s downstream in whole pixels; the
+  texture cache is keyed by colour, one per water) (`terrain.channel_draw()`: stone edges
+  `CHANNEL_STONE` 0.22 of the tile each side, blocks offset half a block, the
+  water strip with streaks at `CHANNEL_FLOW` 150 px/s toward the river) before
+  the river; the piers and ruin bridges after the bridges, outlines drawn under
+  all the decks so joins show no seam. The stone is picture only: the whole
+  tile is channel.
+* **Checks**: `tests/test_terrain.gd` (10 tests);
+  `--scenario=terrain --shots=<abs dir>` (goblin vs jelly, one jelly side tower
+  knocked down, a shrimp in each channel, one picture). Bot sim with `--terrain=plain` is byte-identical to
   before the change (seeds 3, 4, 103).
 * **Not done / mine, not specified**: the numbers (40 % slow); elites dry; the
   bots know nothing of water beyond `can_deploy` refusing land for swimmers (no

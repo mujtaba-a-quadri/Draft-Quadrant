@@ -137,15 +137,19 @@ func hand_cap(team: int) -> int:
 func _apply_relics_start() -> void:
 	for team in 2:
 		for id in relics[team]:
-			var d: Dictionary = RELIC_DB.get_relic(String(id))
-			if d.has("start_puissance"):
-				add_puissance(team, float(d["start_puissance"]))
-			if d.has("start_armor"):
-				add_armor(team, float(d["start_armor"]))
-			if d.has("start_heal"):
-				var king: Node = _king_of(team)
-				if king != null and is_instance_valid(king):
-					king.hp = minf(float(king.max_hp), float(king.hp) + float(d["start_heal"]))
+			_apply_relic_start(team, String(id))
+
+
+func _apply_relic_start(team: int, id: String) -> void:
+	var d: Dictionary = RELIC_DB.get_relic(id)
+	if d.has("start_puissance"):
+		add_puissance(team, float(d["start_puissance"]))
+	if d.has("start_armor"):
+		add_armor(team, float(d["start_armor"]))
+	if d.has("start_heal"):
+		var king: Node = _king_of(team)
+		if king != null and is_instance_valid(king):
+			king.hp = minf(float(king.max_hp), float(king.hp) + float(d["start_heal"]))
 
 
 ## How much harder `team`'s king tower hits (the Warlord's Horn).
@@ -213,6 +217,9 @@ func _tick_relics(team: int, delta: float, income: float, gold_before: float = 0
 				_relic_fire(team, String(id), "gold")
 		if d.has("pearl"):
 			_tick_pearl(team, String(id))
+		if d.has("charge"):
+			var every: float = float(d["charge"]["every"])
+			relic_charge[team][String(id)] = minf(every, float(relic_charge[team].get(String(id), 0.0)) + delta)
 	relic_income[team] = float(relic_income[team]) + income
 
 
@@ -320,6 +327,129 @@ func _relic_fire(team: int, id: String, gives: String) -> void:
 	relic_fires[id] = int(relic_fires.get(id, 0)) + 1
 
 
+## A charging relic: how full it is (1 = ready).
+func relic_charge_frac(team: int, id: String) -> float:
+	var d: Dictionary = RELIC_DB.get_relic(id).get("charge", {})
+	if d.is_empty():
+		return 0.0
+	return clampf(float(relic_charge[team].get(id, 0.0)) / float(d["every"]), 0.0, 1.0)
+
+
+## The first of `team`'s relics charging toward `gives` that is full, or "".
+func _charged(team: int, gives: String) -> String:
+	for id in relics[team]:
+		var c: Dictionary = RELIC_DB.get_relic(String(id)).get("charge", {})
+		if not c.is_empty() and String(c["gives"]) == gives and relic_charge_frac(team, String(id)) >= 1.0:
+			return String(id)
+	return ""
+
+
+## A full charging relic is spent: empty again, glowing, counted.
+func _spend_charge(team: int, id: String) -> void:
+	relic_charge[team][id] = 0.0
+	relic_glow["%d:%s" % [team, id]] = 0.8
+	relic_fires[id] = int(relic_fires.get(id, 0)) + 1
+
+
+## A troop card was played and put down `bodies` (DDUnits): New Shoes hastes
+## every one of them, the Stun Grenade goes to the first.
+func _relics_troop_played(team: int, bodies: Array) -> void:
+	if (relics[team] as Array).is_empty() or bodies.is_empty():
+		return
+	var shoes := _charged(team, "haste")
+	if shoes != "":
+		var c: Dictionary = RELIC_DB.get_relic(shoes)["charge"]
+		for b in bodies:
+			b.haste(float(c["mult"]), float(c["secs"]))
+		_spend_charge(team, shoes)
+	var nade := _charged(team, "grenade")
+	if nade != "":
+		var gc: Dictionary = RELIC_DB.get_relic(nade)["charge"]
+		bodies[0].grenade_stun = float(gc["stun"])
+		bodies[0].grenade_radius = float(gc.get("radius", 1.5))
+		_spend_charge(team, nade)
+
+
+## A full hand threw a card away: the Recycle Bin, charged, pays 1 gold.
+func _relics_discarded(team: int) -> void:
+	if (relics[team] as Array).is_empty():
+		return
+	var bin := _charged(team, "recycle")
+	if bin != "":
+		gold[team] = minf(gold_max, float(gold[team]) + 1.0)
+		_spend_charge(team, bin)
+
+
+## How much harder `attacker` hits `victim` for the attacker's side's relics
+## (Food Chain): 1.0 unless a tribe bonus matches both.
+func tribe_mult(attacker: Node, victim: Node) -> float:
+	if attacker == null or not is_instance_valid(attacker) or not (attacker is DDUnit) or not (victim is DDUnit):
+		return 1.0
+	var t: int = int(attacker.team)
+	if t < 0 or t > 1 or (relics[t] as Array).is_empty() or t == int(victim.team):
+		return 1.0
+	var m := 1.0
+	var from_tribe := String(DDCard.get_card(String(attacker.kind)).get("tribe", ""))
+	var to_tribe := String(DDCard.get_card(String(victim.kind)).get("tribe", ""))
+	for id in relics[t]:
+		for b in RELIC_DB.get_relic(String(id)).get("tribe_bonus", []):
+			if (b["from"] as Array).has(from_tribe) and (b["to"] as Array).has(to_tribe):
+				m *= float(b["mult"])
+	return m
+
+
+## Any unit died (unit._die): the Sacrificial Altar heals the nearest of its
+## holder's towers within reach by a share of the unit's max HP.
+func unit_died(u: Node) -> void:
+	for team in 2:
+		if (relics[team] as Array).is_empty():
+			continue
+		for id in relics[team]:
+			var al: Dictionary = RELIC_DB.get_relic(String(id)).get("altar", {})
+			if al.is_empty():
+				continue
+			var best: Node = null
+			var best_gap := INF
+			for tw in towers:
+				if not is_instance_valid(tw) or not (tw is DDTower) or tw.dead or int(tw.team) != team:
+					continue
+				var gap: float = gap_between(u.position, tw.position, float(u.get_radius_t()), float(tw.get_radius_t()))
+				if gap <= float(al["reach"]) and gap < best_gap:
+					best_gap = gap
+					best = tw
+			if best != null:
+				best.hp = minf(float(best.max_hp), float(best.hp) + float(u.max_hp) * float(al["heal"]))
+				relic_glow["%d:%s" % [team, String(id)]] = 0.8
+				relic_fires[String(id)] = int(relic_fires.get(String(id), 0)) + 1
+
+
+## The Book of Insults, held by `u`'s enemy: the target `u` must take, or null
+## when the book is not in play for it (or one of the holder's towers is in its
+## reach, which it hits as usual). The holder's costliest unit `u` can attack,
+## nearest on a tie, however far.
+func insult_target(u: Node) -> Node:
+	var foe: int = 1 - int(u.team)
+	if foe < 0 or foe > 1 or not has_relic(foe, "insults"):
+		return null
+	for tw in towers:
+		if is_instance_valid(tw) and not tw.dead and int(tw.team) == foe:
+			if gap_between(u.position, tw.position, float(u.get_radius_t()), float(tw.get_radius_t())) <= float(u.reach):
+				return null
+	var best: Node = null
+	var best_cost := -1
+	var best_d := INF
+	for e in enemy_units(int(u.team)):
+		if not is_instance_valid(e) or e.dead or not (e is DDUnit) or not u._can_hit(e):
+			continue
+		var c: int = DDCard.cost(String(e.kind))
+		var d: float = u.position.distance_squared_to(e.position)
+		if c > best_cost or (c == best_cost and d < best_d):
+			best = e
+			best_cost = c
+			best_d = d
+	return best
+
+
 ## How far round a relic's ring is (0..1) and the count it shows (-1: none).
 ## A windowed relic: the oldest card still counting, as a share of the window,
 ## and how many cards are in it. The Hourglass: the wait so far. The Ledger:
@@ -340,6 +470,8 @@ func relic_progress(team: int, id: String) -> Array:
 	if d.has("pearl") and int(pearl_state[team]) == PEARL_RESTING:
 		# resting: the ring is the first gold of your own coming in
 		return [clampf(float(gold[team]), 0.0, 1.0), -1]
+	if d.has("charge"):
+		return [relic_charge_frac(team, id), -1]
 	if d.has("ledger"):
 		var every := float(d["ledger"]["every"])
 		var inc := float(relic_income[team])
@@ -674,6 +806,8 @@ var bots: Array = [null, null]
 var bot_players := [false, true]
 var debug_shelf := false
 var debug_kind := ""
+## The debug all-relics overlay (Tab view, R): the same grid with relics only.
+var relic_shelf: DDCardGrid = null
 var ability := ["tentacle", "shiesty"]
 var ability_cd := [ABILITY_COOLDOWN, ABILITY_COOLDOWN]
 ## Per player: does the hero ability pay a card when its payload lands
@@ -709,6 +843,9 @@ var relic_plays := [{}, {}]
 var relic_idle := [0.0, 0.0]
 ## per team: gold earned over time this fight, before the cap (Miser's Ledger)
 var relic_income := [0.0, 0.0]
+## per team, per charging relic id: seconds charged so far, held at its `every`
+## (full = ready) until it is used (New Shoes, Stun Grenade, Recycle Bin)
+var relic_charge := [{}, {}]
 ## "team:id" -> seconds left of the glow a relic gives off when it fires
 var relic_glow := {}
 ## the relic icons as last drawn, for the tooltip and tests: [{id, c, r}]
@@ -1236,6 +1373,15 @@ func _build_shelf() -> void:
 	shelf_grid.visible = false
 	shelf_grid.card_pressed.connect(_on_shelf_card)
 	add_child(shelf_grid)
+	relic_shelf = DDCardGrid.new()
+	relic_shelf.name = "RelicShelf"
+	relic_shelf.position = shelf_grid.position
+	relic_shelf.size = shelf_grid.size
+	relic_shelf.set_kinds([])
+	relic_shelf.set_relics(RELIC_DB.RELICS.keys())
+	relic_shelf.visible = false
+	relic_shelf.relic_pressed.connect(debug_toggle_relic)
+	add_child(relic_shelf)
 
 
 func _on_shelf_card(kind: String) -> void:
@@ -1347,6 +1493,7 @@ func draw_card(team: int) -> bool:
 		var dropped: String = hands[team][0]
 		if team < panels.size() and panels[team] != null and is_instance_valid(panels[team]):
 			panels[team].note_discard(dropped)
+		_relics_discarded(team)
 		hands[team].remove_at(0)
 		queues[team].append(dropped)
 		queue_ids[team].append(hand_ids[team].pop_front())
@@ -1727,6 +1874,9 @@ func _finish_on_towers() -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+	if not ripples.is_empty():
+		var life: float = DDArenaDraw.RIPPLE_TIME + DDArenaDraw.RIPPLE_GAP * float(DDArenaDraw.RIPPLE_RINGS - 1)
+		ripples = ripples.filter(func(r): return clock - float(r[1]) < life)
 	_tick_coin_twinkle()
 	if banner_timer > 0.0:
 		banner_timer = maxf(0.0, banner_timer - delta)
@@ -2131,6 +2281,14 @@ const TERRAIN := preload("res://scripts/terrain.gd")
 const WADE_SLOW := 0.4
 const WADE_TIME := 0.25
 var terrain = TERRAIN.new()
+## Ripples on the jelly's still water, each [position, arena.clock when set
+## down]. Picture only: added when a troop lands in the flood (unit.gd), drawn
+## and pruned on the display clock (arena_draw._ripples), never read by combat.
+var ripples: Array = []
+
+
+func spawn_ripple(at: Vector2) -> void:
+	ripples.append([at, clock])
 ## true once an elite has taken the enemy side (its half goes plain)
 var _elite_terrain := false
 
@@ -2631,6 +2789,23 @@ func death_aoe(center: Vector2, radius_t: float, dmg: float, slow_amount: float,
 	shake(4.0)
 
 
+## The Stun Grenade's blast, laid out like the snowman's death_aoe (troops
+## only, the same reach rule): every enemy troop within `radius_t` tiles of
+## `center` is stunned `stun` s. No damage.
+func grenade_blast(center: Vector2, radius_t: float, stun: float, owner_team: int) -> void:
+	for e in enemy_units(owner_team).duplicate():
+		if not is_instance_valid(e) or e.dead or e.get("stunned") == null:
+			continue
+		if tiles_between(center, e.position) > radius_t + float(e.get_radius_t()) * 0.5:
+			continue
+		e.stunned = maxf(float(e.stunned), stun)
+	var b := DDBurst.new()
+	b.setup(self, radius_t, Color(1.0, 0.9, 0.25))
+	b.position = center
+	add_child(b)
+	shake(4.0)
+
+
 const BOULDER_DIRECTIONS := 16
 
 
@@ -3018,7 +3193,45 @@ func toggle_debug_shelf() -> void:
 	if shelf_grid != null:
 		shelf_grid.visible = debug_shelf
 		shelf_grid.selected_kind = ""
+	if debug_shelf and relic_shelf != null:
+		relic_shelf.visible = false
 	banner_flash("DEBUG: all-cards shelf %s" % ("ON" if debug_shelf else "OFF"))
+
+
+## Tab view, R: every relic, where the card shelf goes (one shelf at a time).
+func toggle_relic_shelf() -> void:
+	if relic_shelf == null:
+		return
+	relic_shelf.visible = not relic_shelf.visible
+	if relic_shelf.visible:
+		relic_shelf.held_relics = (relics[0] as Array).duplicate()
+		if debug_shelf:
+			toggle_debug_shelf()
+	banner_flash("DEBUG: all-relics shelf %s" % ("ON" if relic_shelf.visible else "OFF"))
+
+
+## The relic shelf's click: a relic you lack is yours, in this fight at once
+## (its start-of-fight bonus too) and, in a run, for the rest of the run. One
+## you hold goes back (a start bonus it already gave stays for this fight).
+func debug_toggle_relic(id: String) -> void:
+	if RELIC_DB.get_relic(id).is_empty():
+		return
+	var mine: Array = relics[0]
+	if mine.has(id):
+		mine.erase(id)
+		if Run.active:
+			(Run.relics as Array).erase(id)
+		banner_flash("DEBUG: gave back %s" % RELIC_DB.relic_name(id))
+	else:
+		mine.append(id)
+		_apply_relic_start(0, id)
+		if Run.active and not (Run.relics as Array).has(id):
+			Run.relics.append(id)
+		relic_glow["0:%s" % id] = 0.8
+		banner_flash("DEBUG: took %s%s" % [RELIC_DB.relic_name(id), " for the run" if Run.active else ""])
+	if relic_shelf != null:
+		relic_shelf.held_relics = mine.duplicate()
+		relic_shelf.queue_redraw()
 
 
 func deploy_debug(world: Vector2) -> void:
@@ -3179,6 +3392,12 @@ func deploy(team: int, index: int, world: Vector2) -> void:
 		for k in range(before, units.size()):
 			if is_instance_valid(units[k]) and units[k].has_method("apply_upgrade"):
 				units[k].apply_upgrade(DDCard.UPGRADE_MULT)
+	if String(DDCard.get_card(kind).get("type", "")) == "troop":
+		var bodies: Array = []
+		for k in range(before, units.size()):
+			if is_instance_valid(units[k]) and units[k] is DDUnit and int(units[k].team) == team:
+				bodies.append(units[k])
+		_relics_troop_played(team, bodies)
 	upgrade_mult = 1.0
 	_relics_card_played(team)
 	# a card with uses left (Firebolt) stays in the hand AND stays lifted, so the
@@ -3510,6 +3729,9 @@ func on_tower_destroyed(tower: Node) -> void:
 		banner_timer = 999.0
 		_match_ended()
 		return
+	# the jelly's side tower down: a bridge from its ruin to the commander
+	if tower is DDTower and terrain.style[owner_team] == TERRAIN.FLOOD:
+		terrain.add_ruin_bridge(owner_team, roundf(col_f(tower.position)))
 	# sudden death: the next tower to fall loses the match for its owner (an
 	# elite fight is only ever ended by the commander or the boss)
 	if phase == Phase.SUDDEN and not elite_fight and not match_over:
@@ -3566,6 +3788,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.keycode == KEY_S:
 			start_spider_encounter()
+			return
+		if event.keycode == KEY_R and not match_over:
+			toggle_relic_shelf()
 			return
 		if event.keycode == KEY_K:
 			start_kraken_encounter()

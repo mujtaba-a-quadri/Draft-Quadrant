@@ -67,6 +67,15 @@ var steal_pick := -1
 const PATH_W := 520.0
 const PATH_H := 500.0
 const PATH_TOP := 210.0
+## The Gold Gambler Chip (Run.can_gamble()): a Gamble button under the two
+## paths. Clicked, the chip spins (phase "flip", FLIP_TIME s), then either
+## both paths ("path" again with `gamble_won`: a relic, which then leads
+## straight to the raid) or nothing (phase "bust", Continue ends the reward).
+var can_gamble := false
+var gamble_hover := false
+var gamble_won := false
+var flip_t := 0.0
+const FLIP_TIME := 1.2
 
 
 func setup(p_arena: Node, p_choices: Array) -> void:
@@ -89,10 +98,15 @@ func _ready() -> void:
 			relic_choices = run.enemy_relic_choices()
 			deck_choices = run.enemy_deck_choices()
 			phase = "path"
+			can_gamble = bool(run.can_gamble())
 
 
 func _process(delta: float) -> void:
 	t += delta
+	if phase == "flip":
+		flip_t += delta
+		if flip_t >= FLIP_TIME:
+			phase = "path" if gamble_won else "bust"
 	if lift.size() != choices.size():
 		lift.resize(choices.size())
 		lift.fill(0.0)
@@ -102,7 +116,7 @@ func _process(delta: float) -> void:
 		lift[i] = lerpf(float(lift[i]), want, k)
 	skip_lift = lerpf(skip_lift, 1.0 if (skip_hover and not done) else 0.0, k)
 	var over_any: bool = hover >= 0 or skip_hover or (take_hover and can_take_two()) or remove_hover >= 0 or back_hover \
-		or relic_hover >= 0 or (raid_hover and not deck_choices.is_empty()) or steal_hover >= 0
+		or relic_hover >= 0 or (raid_hover and _raid_open()) or steal_hover >= 0 or gamble_hover
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if over_any and ready_for_input() \
 		else Control.CURSOR_ARROW
 	queue_redraw()
@@ -183,6 +197,23 @@ func raid_panel() -> Rect2:
 	return Rect2(vs.x * 0.5 + 30.0, PATH_TOP, PATH_W, PATH_H)
 
 
+## The Gamble button, centred under the two paths.
+func gamble_rect() -> Rect2:
+	var vs := get_viewport_rect().size
+	return Rect2(vs.x * 0.5 - 150.0, PATH_TOP + PATH_H + 22.0, 300.0, 58.0)
+
+
+## Whether clicking the raid panel goes anywhere: their deck has cards, and a
+## won gamble's relic has been taken first.
+func _raid_open() -> bool:
+	if deck_choices.is_empty():
+		return false
+	if gamble_won:
+		var run = get_node_or_null("/root/Run")
+		return run != null and String(run.gamble_relic) != ""
+	return true
+
+
 ## One relic on offer: a row with its medal and name, in one column while there
 ## are a few and two once there are more.
 func relic_row(i: int) -> Rect2:
@@ -243,6 +274,12 @@ func _gui_input(event: InputEvent) -> void:
 		relic_hover = -1
 		raid_hover = false
 		steal_hover = -1
+		gamble_hover = false
+		if phase == "flip":
+			return
+		if phase == "bust":
+			back_hover = back_rect().has_point(event.position)
+			return
 		if phase == "path":
 			hover = -1
 			skip_hover = false
@@ -250,6 +287,7 @@ func _gui_input(event: InputEvent) -> void:
 			back_hover = false
 			relic_hover = _relic_at(event.position)
 			raid_hover = raid_panel().has_point(event.position)
+			gamble_hover = can_gamble and gamble_rect().has_point(event.position)
 			return
 		if phase == "steal":
 			hover = -1
@@ -272,14 +310,22 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		if not ready_for_input():
 			return
+		if phase == "flip":
+			return
+		if phase == "bust":
+			if back_rect().has_point(event.position):
+				_bust_done()
+			return
 		if phase == "path":
 			var ri := _relic_at(event.position)
 			if ri >= 0:
 				take_relic(ri)
-			elif raid_panel().has_point(event.position) and not deck_choices.is_empty():
+			elif raid_panel().has_point(event.position) and _raid_open():
 				phase = "steal"
 				steal_pick = -1
 				steal_hover = _steal_at(event.position)
+			elif can_gamble and gamble_rect().has_point(event.position):
+				gamble()
 			return
 		if phase == "steal":
 			var si := _steal_at(event.position)
@@ -318,7 +364,11 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	if not ready_for_input():
 		return
-	if phase == "path":
+	if phase == "bust":
+		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or event.keycode == KEY_SPACE:
+			_bust_done()
+		return
+	if phase == "path" or phase == "flip":
 		return
 	if phase == "steal":
 		if event.keycode == KEY_ESCAPE or event.keycode == KEY_BACKSPACE:
@@ -368,12 +418,38 @@ func remove_card(d: int) -> void:
 	_finish()
 
 
-## The relic path: the enemy's relic `i` is yours, and the reward is done.
+## The relic path: the enemy's relic `i` is yours, and the reward is done
+## (after a won gamble, on to the raid).
 func take_relic(i: int) -> void:
 	if done or i < 0 or i >= relic_choices.size():
 		return
 	var run = get_node_or_null("/root/Run")
 	if run == null or not run.take_enemy_relic(String(relic_choices[i])):
+		return
+	if gamble_won:
+		relic_choices = []
+		relic_hover = -1
+		phase = "steal"
+		steal_pick = -1
+		return
+	done = true
+	_finish()
+
+
+## The Gold Gambler Chip: flip for nothing or both.
+func gamble() -> void:
+	var run = get_node_or_null("/root/Run")
+	if done or run == null or not run.can_gamble():
+		return
+	gamble_won = bool(run.gamble_reward())
+	can_gamble = false
+	gamble_hover = false
+	flip_t = 0.0
+	phase = "flip"
+
+
+func _bust_done() -> void:
+	if done:
 		return
 	done = true
 	_finish()
@@ -429,6 +505,9 @@ func _draw() -> void:
 		_draw_relic_notice(font, vs, a)
 	if phase == "path":
 		_draw_paths(font, vs, a)
+		return
+	if phase == "flip" or phase == "bust":
+		_draw_gamble(font, vs, a)
 		return
 	if phase == "steal":
 		_draw_steal(font, vs, a)
@@ -531,9 +610,24 @@ func _draw_ribbon(font: Font, vs: Vector2, a: float, text: String, y: float) -> 
 ## Phase "path": the enemy's relics on the left (click one to take it), the
 ## raid on the right (click it to pick a card from their deck).
 func _draw_paths(font: Font, vs: Vector2, a: float) -> void:
-	_draw_ribbon(font, vs, a, "Spoils of War", PATH_TOP - 100.0)
-	draw_string(font, Vector2(0, PATH_TOP - 18.0), "take one of their relics  ·  or raid their deck and take a card reward",
-		HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.82, 0.74, a))
+	_draw_ribbon(font, vs, a, "Jackpot!" if gamble_won else "Spoils of War", PATH_TOP - 100.0)
+	var sub := "take one of their relics  ·  or raid their deck and take a card reward"
+	if gamble_won:
+		sub = "both: claim one of their relics, then raid their deck and take a card reward"
+	draw_string(font, Vector2(0, PATH_TOP - 18.0), sub, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 16, Color(0.85, 0.82, 0.74, a))
+	if can_gamble:
+		var gr := gamble_rect()
+		var gc := Color(0.78, 0.58, 0.16)
+		if gamble_hover:
+			gc = gc.lightened(0.15)
+			draw_rect(gr.grow(5.0), Color(1.0, 0.85, 0.4, 0.5 * a), false, 4.0)
+		draw_rect(gr, Color(gc.r, gc.g, gc.b, a), true)
+		draw_rect(gr, Color(0.25, 0.15, 0.05, a), false, 3.0)
+		DDArt.relic_medal(self, "gambler_chip", Vector2(gr.position.x + 32.0, gr.get_center().y), 20.0, 0.0, -1, 0.0, t)
+		draw_string(font, Vector2(gr.position.x + 56.0, gr.get_center().y + 3.0), "Gamble", HORIZONTAL_ALIGNMENT_CENTER,
+			gr.size.x - 60.0, 24, Color(1, 1, 1, a))
+		draw_string(font, Vector2(gr.position.x + 56.0, gr.get_center().y + 21.0), "50%: both  ·  50%: nothing",
+			HORIZONTAL_ALIGNMENT_CENTER, gr.size.x - 60.0, 12, Color(1.0, 0.95, 0.8, a))
 	# the relics
 	var lp := relic_panel()
 	var lit: bool = relic_hover >= 0
@@ -564,7 +658,7 @@ func _draw_paths(font: Font, vs: Vector2, a: float) -> void:
 			lp.size.x - 40.0, 15, -1, Color(0.92, 0.9, 0.85, a))
 	# the raid
 	var rp := raid_panel()
-	var can_raid := not deck_choices.is_empty()
+	var can_raid := _raid_open()
 	var rlit: bool = raid_hover and can_raid
 	draw_rect(rp, Color(0.05, 0.08, 0.1, 0.94 * a), true)
 	draw_rect(rp, Color(0.55, 0.95, 1.0, a) if rlit else Color(0.3, 0.5, 0.55, a), false, 3.0 if rlit else 2.0)
@@ -583,10 +677,47 @@ func _draw_paths(font: Font, vs: Vector2, a: float) -> void:
 		var cc := mid + Vector2(off * 140.0, absf(off) * 18.0 - rise)
 		DDCardFace.draw(self, String(deck_choices[k]), Rect2(cc - cs * 0.5, cs), a)
 	var foot := "they had no deck"
-	if can_raid:
+	if gamble_won and not can_raid and not deck_choices.is_empty():
+		foot = "claim a relic first"
+	elif can_raid:
 		foot = "%d different cards to choose from" % deck_choices.size()
 	draw_string(font, Vector2(rp.position.x, rp.end.y - 30.0), foot, HORIZONTAL_ALIGNMENT_CENTER, rp.size.x, 15,
 		Color(0.8, 0.86, 0.88, a))
+
+
+## The chip in the air (phase "flip": it spins, slowing, and lands) and the
+## bust screen (phase "bust": no reward, Continue).
+func _draw_gamble(font: Font, vs: Vector2, a: float) -> void:
+	var c := Vector2(vs.x * 0.5, vs.y * 0.42)
+	var landed: bool = phase == "bust" or flip_t >= FLIP_TIME * 0.8
+	var u: float = clampf(flip_t / (FLIP_TIME * 0.8), 0.0, 1.0)
+	# spins fast and slows to a stop, rising and falling once
+	var turns: float = 5.0 * (1.0 - (1.0 - u) * (1.0 - u))
+	var sx: float = absf(cos(turns * PI)) if not landed else 1.0
+	var rise: float = sin(u * PI) * 90.0 if not landed else 0.0
+	var r := 70.0
+	draw_set_transform(c - Vector2(0, rise), 0.0, Vector2(maxf(0.05, sx), 1.0))
+	DDArt.relic_medal(self, "gambler_chip", Vector2.ZERO, r, 0.0, -1, 0.0, t)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not landed:
+		_draw_ribbon(font, vs, a, "The chip is in the air...", 110.0)
+		return
+	if gamble_won:
+		_draw_ribbon(font, vs, a, "Jackpot!", 110.0)
+		return
+	_draw_ribbon(font, vs, a, "Bust", 110.0)
+	draw_line(c + Vector2(-r, -r), c + Vector2(r, r), Color(0.9, 0.2, 0.2, a), 8.0, true)
+	draw_line(c + Vector2(-r, r), c + Vector2(r, -r), Color(0.9, 0.2, 0.2, a), 8.0, true)
+	draw_string(font, Vector2(0, c.y + r + 50.0), "the chip came up empty: no reward this time", HORIZONTAL_ALIGNMENT_CENTER,
+		vs.x, 18, Color(0.88, 0.84, 0.76, a))
+	var br := back_rect()
+	var fill := Color(0.3, 0.32, 0.38)
+	if back_hover:
+		fill = fill.lightened(0.15)
+	draw_rect(br, Color(fill.r, fill.g, fill.b, a), true)
+	draw_rect(br, Color(0.1, 0.1, 0.14, a), false, 3.0)
+	draw_string(font, Vector2(br.position.x, br.get_center().y + 9.0), "Continue", HORIZONTAL_ALIGNMENT_CENTER,
+		br.size.x, 26, Color(1, 1, 1, a))
 
 
 ## A side's colour from the arena (team_colors), lightened a little to read on

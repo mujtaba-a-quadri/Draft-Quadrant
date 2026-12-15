@@ -478,6 +478,7 @@ func _draw_chip(r: Rect2, label: String, ink: Color, hot: bool) -> void:
 ## (no backing). A face only carries its description at COLLECTION_CARD_W px
 ## or wider, so the columns are as many as fit at that width (5 at 1600 px).
 const COLLECTION_CARD_W := 270.0
+const COLLECTION_RELIC_DB := preload("res://scripts/relic_db.gd")
 
 
 func _open_collection() -> void:
@@ -492,6 +493,8 @@ func _open_collection() -> void:
 	var room: float = collection.size.x - DDCardGrid.PAD * 2.0 + DDCardGrid.GAP
 	collection.cols = maxi(1, int(floorf(room / (COLLECTION_CARD_W + DDCardGrid.GAP))))
 	collection.set_kinds(DDCard.all_kinds())
+	# every relic, in relic_db order, above the cards
+	collection.set_relics(COLLECTION_RELIC_DB.RELICS.keys())
 	collection.card_pressed.connect(_open_preview)
 	add_child(collection)
 
@@ -758,7 +761,8 @@ func _draw_collection_header() -> void:
 	draw_string(font, Vector2(b.position.x, b.position.y + 31.0), "< BACK", HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 22,
 		OPTIONS[2]["ink"])
 	draw_string(font, Vector2(0.0, 66.0), "COLLECTION", HORIZONTAL_ALIGNMENT_CENTER, size.x, 40, INK)
-	draw_string(font, Vector2(size.x - 440.0, 64.0), "%d cards  ·  click one to see it large" % DDCard.all_kinds().size(),
+	draw_string(font, Vector2(size.x - 440.0, 64.0), "%d relics  ·  %d cards  ·  click a card to see it large" % [
+		COLLECTION_RELIC_DB.RELICS.size(), DDCard.all_kinds().size()],
 		HORIZONTAL_ALIGNMENT_RIGHT, 400.0, 16, Color(INK.r, INK.g, INK.b, 0.7))
 
 

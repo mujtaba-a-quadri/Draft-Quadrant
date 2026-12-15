@@ -14,6 +14,9 @@ func test_scale_hit_adds_puissance_and_subtracts_armor(t) -> void:
 
 
 func test_burn_ticks_ignore_puissance(t) -> void:
+	# no jelly on either side: its flood would put the burn out (terrain.gd)
+	t.arena.ability = ["shiesty", "flame"]
+	t.arena.apply_terrain()
 	var u: Node = t.spawn("slate", 1, 4, 8)
 	await t.seconds(1.0)  # past the deploy drop
 	t.arena.puissance = [5.0, 0.0]

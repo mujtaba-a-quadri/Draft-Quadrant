@@ -1072,6 +1072,21 @@ static func _goblin_commander(ci: CanvasItem, r: float, t: float, ready: bool, t
 	ink = keep
 
 
+## A stun grenade, radius `r` at `c`: an olive body with ribbed segments, the
+## lever and pin on top, a yellow lightning flash on it.
+static func stun_grenade(ci: CanvasItem, c: Vector2, r: float) -> void:
+	ellipse(ci, c, r * 0.72, r * 0.9, Color(0.38, 0.45, 0.22), 1.4)
+	for k in 2:
+		var y: float = (float(k) - 0.5) * r * 0.6
+		ci.draw_line(c + Vector2(-r * 0.66, y), c + Vector2(r * 0.66, y), Color(0.25, 0.3, 0.14), maxf(1.0, r * 0.1), true)
+	rect_outlined(ci, Rect2(c + Vector2(-r * 0.3, -r * 1.22), Vector2(r * 0.6, r * 0.38)), Color(0.6, 0.6, 0.62), 1.2)
+	ci.draw_line(c + Vector2(r * 0.25, -r * 1.12), c + Vector2(r * 0.8, -r * 0.3), Color(0.7, 0.7, 0.72), maxf(1.2, r * 0.16), true)
+	ci.draw_arc(c + Vector2(-r * 0.45, -r * 1.12), r * 0.24, 0.0, TAU, 12, Color(0.85, 0.8, 0.3), maxf(1.0, r * 0.1), true)
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.12, -r * 0.5), c + Vector2(-r * 0.22, r * 0.08),
+		c + Vector2(0.0, r * 0.08), c + Vector2(-r * 0.12, r * 0.55), c + Vector2(r * 0.24, -r * 0.08),
+		c + Vector2(0.02, -r * 0.08)]), Color(1.0, 0.9, 0.2))
+
+
 ## A relic as a medallion: a dark disc with a gold rim and the relic's own
 ## glyph. `frac` 0..1 fills a ring round it clockwise from the top (a timer
 ## relic's clock); `count` >= 0 is shown in a little badge at its foot (cards
@@ -1164,6 +1179,78 @@ static func _relic_glyph(ci: CanvasItem, id: String, c: Vector2, s: float, t: fl
 				c + Vector2(0.55, 0.25) * s, c + Vector2(0.0, 0.38) * s, c + Vector2(-0.55, 0.25) * s]),
 				leather.darkened(0.25), 1.2)
 			ci.draw_circle(c + Vector2(0.0, 0.3) * s, s * 0.11, gold)
+		"food_chain":
+			# a big fish about to swallow a small one
+			var big := c + Vector2(-s * 0.15, s * 0.05)
+			poly(ci, PackedVector2Array([big + Vector2(-s * 0.75, 0), big + Vector2(-s * 1.0, -s * 0.38),
+				big + Vector2(-s * 1.0, s * 0.38)]), Color(0.35, 0.55, 0.75), 1.2)
+			ellipse(ci, big, s * 0.62, s * 0.42, Color(0.45, 0.68, 0.88), 1.3)
+			ci.draw_colored_polygon(PackedVector2Array([big + Vector2(s * 0.62, -s * 0.02), big + Vector2(s * 0.2, -s * 0.18),
+				big + Vector2(s * 0.2, s * 0.14)]), Color(0.13, 0.11, 0.16))
+			ci.draw_circle(big + Vector2(s * 0.18, -s * 0.2), s * 0.07, Color(0.1, 0.08, 0.1))
+			var small := c + Vector2(s * 0.72, -s * 0.05)
+			ellipse(ci, small, s * 0.24, s * 0.15, Color(0.95, 0.65, 0.3), 1.0)
+			poly(ci, PackedVector2Array([small + Vector2(s * 0.2, 0), small + Vector2(s * 0.38, -s * 0.14),
+				small + Vector2(s * 0.38, s * 0.14)]), Color(0.9, 0.55, 0.25), 1.0)
+		"gambler_chip":
+			# a gold poker chip: notched rim, a star in the middle
+			ci.draw_circle(c, s * 0.9, Color(0.86, 0.66, 0.18))
+			for k in 8:
+				var ang: float = TAU * float(k) / 8.0
+				ci.draw_line(c + Vector2.from_angle(ang) * s * 0.62, c + Vector2.from_angle(ang) * s * 0.88,
+					Color(0.98, 0.93, 0.75), s * 0.2, true)
+			ci.draw_arc(c, s * 0.9, 0.0, TAU, 28, OUTLINE, 1.4, true)
+			ci.draw_circle(c, s * 0.5, gold)
+			var star := PackedVector2Array()
+			for k in 10:
+				var ang2: float = -PI * 0.5 + TAU * float(k) / 10.0
+				star.append(c + Vector2.from_angle(ang2) * s * (0.36 if k % 2 == 0 else 0.15))
+			ci.draw_colored_polygon(star, Color(0.6, 0.38, 0.08))
+		"new_shoes":
+			# a green running shoe, laces and a white sole
+			var shoe := PackedVector2Array([c + Vector2(-0.8, 0.45) * s, c + Vector2(-0.7, -0.45) * s,
+				c + Vector2(-0.25, -0.5) * s, c + Vector2(0.1, -0.05) * s, c + Vector2(0.75, 0.1) * s,
+				c + Vector2(0.88, 0.45) * s])
+			poly(ci, shoe, Color(0.3, 0.75, 0.35), 1.3)
+			ci.draw_rect(Rect2(c + Vector2(-0.82, 0.38) * s, Vector2(1.72, 0.2) * s), Color(0.96, 0.96, 0.92))
+			for k in 3:
+				var lx: float = -0.5 + 0.18 * float(k)
+				ci.draw_line(c + Vector2(lx, -0.32 + 0.1 * float(k)) * s, c + Vector2(lx + 0.2, -0.2 + 0.1 * float(k)) * s,
+					Color(0.96, 0.96, 0.92), maxf(1.0, s * 0.08), true)
+			for k in 2:
+				ci.draw_line(c + Vector2(-1.0, -0.2 + 0.3 * float(k)) * s, c + Vector2(-0.85, -0.2 + 0.3 * float(k)) * s,
+					Color(0.7, 1.0, 0.7, 0.8), maxf(1.0, s * 0.07), true)
+		"altar":
+			# a stone slab on a plinth, a red drop on top
+			rect_outlined(ci, Rect2(c + Vector2(-0.35, -0.05) * s, Vector2(0.7, 0.8) * s), Color(0.5, 0.48, 0.46), 1.2)
+			rect_outlined(ci, Rect2(c + Vector2(-0.85, -0.35) * s, Vector2(1.7, 0.35) * s), Color(0.62, 0.6, 0.56), 1.2)
+			var drop := c + Vector2(0, -0.62) * s
+			ci.draw_circle(drop, s * 0.18, Color(0.82, 0.1, 0.14))
+			ci.draw_colored_polygon(PackedVector2Array([drop + Vector2(-s * 0.17, -s * 0.04), drop + Vector2(s * 0.17, -s * 0.04),
+				drop + Vector2(0, -s * 0.36)]), Color(0.82, 0.1, 0.14))
+		"stun_grenade":
+			stun_grenade(ci, c + Vector2(0, s * 0.12), s * 0.72)
+		"insults":
+			# a closed book, a red scrawl on its cover
+			rect_outlined(ci, Rect2(c + Vector2(-0.7, -0.85) * s, Vector2(1.4, 1.7) * s), Color(0.38, 0.18, 0.3), 1.4)
+			ci.draw_rect(Rect2(c + Vector2(-0.7, -0.85) * s, Vector2(0.22, 1.7) * s), Color(0.25, 0.1, 0.2))
+			var scrawl := PackedVector2Array()
+			for k in 7:
+				scrawl.append(c + Vector2(-0.3 + 0.13 * float(k), -0.1 + (0.18 if k % 2 == 0 else -0.18)) * s)
+			ci.draw_polyline(scrawl, Color(0.95, 0.3, 0.25), maxf(1.2, s * 0.12), true)
+			ci.draw_string(ThemeDB.fallback_font, c + Vector2(-0.2, -0.38) * s, "!#@", HORIZONTAL_ALIGNMENT_LEFT, -1,
+				int(maxf(7.0, s * 0.4)), Color(0.98, 0.82, 0.4))
+		"recycle_bin":
+			# a blue bin, three chasing arrows on it
+			poly(ci, PackedVector2Array([c + Vector2(-0.65, -0.55) * s, c + Vector2(0.65, -0.55) * s,
+				c + Vector2(0.5, 0.85) * s, c + Vector2(-0.5, 0.85) * s]), Color(0.25, 0.5, 0.85), 1.3)
+			rect_outlined(ci, Rect2(c + Vector2(-0.78, -0.78) * s, Vector2(1.56, 0.24) * s), Color(0.2, 0.42, 0.75), 1.2)
+			for k in 3:
+				var ang3: float = -PI * 0.5 + TAU * float(k) / 3.0
+				var ac := c + Vector2(0, 0.18) * s
+				ci.draw_arc(ac, s * 0.36, ang3 + 0.25, ang3 + 1.75, 8, Color(0.92, 0.97, 1.0), maxf(1.2, s * 0.1), true)
+				var tip := ac + Vector2.from_angle(ang3 + 1.75) * s * 0.36
+				ci.draw_circle(tip, s * 0.08, Color(0.92, 0.97, 1.0))
 		"fuel":
 			flame_tongue(ci, c + Vector2(0, s * 0.7), c + Vector2(0, -s * 0.95), s * 0.55, t, 1.0)
 		"warhorn":

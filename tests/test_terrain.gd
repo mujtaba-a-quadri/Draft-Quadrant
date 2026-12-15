@@ -1,8 +1,9 @@
 extends RefCounted
 ## The halves' water (scripts/terrain.gd): the Celestial Jelly's half is flooded
-## (an island along the river, a pier to each side tower, the towers a tile
-## further in); every other commander's half has a channel down each flank.
-## Ground troops wade the flood slowed; water troops keep to the water.
+## (an island along the river, a pier to each side tower, in line with the
+## bridges; a fallen side tower gets a bridge on to the commander); every other
+## commander's half has a channel down each flank. Ground troops wade the flood
+## slowed, which puts a burn out; water troops keep to the water.
 
 
 ## Team 0 the goblin (channels), team 1 the jelly (flood).
@@ -26,7 +27,7 @@ func test_styles_follow_the_commanders(t) -> void:
 	t.equal("the goblin's half has channels", String(tr.style[0]), "channel")
 	t.equal("the jelly's half is flooded", String(tr.style[1]), "flood")
 	t.equal("the goblin's side towers stay at 5 and 13", _side_cols(t, 0), [5.0, 13.0])
-	t.equal("the jelly's side towers stand a tile in, at 6 and 12", _side_cols(t, 1), [6.0, 12.0])
+	t.equal("the jelly's side towers are in line with them", _side_cols(t, 1), [5.0, 13.0])
 
 
 func test_flood_island_and_piers(t) -> void:
@@ -35,9 +36,9 @@ func test_flood_island_and_piers(t) -> void:
 	t.check("open flood water wades", tr.wading(t.tile(8, 4)))
 	t.check("the island does not", not tr.wading(t.tile(8, 12)) and not tr.wading(t.tile(8, 13)))
 	t.check("the island's last two tiles at each edge are water", tr.wading(t.tile(1, 12)) and tr.wading(t.tile(0, 13)) and tr.wading(t.tile(16, 12)) and tr.wading(t.tile(17, 13)))
-	var pier: Vector2 = t.arena.tile_center(6.0, 9.5)
+	var pier: Vector2 = t.arena.tile_center(5.0, 9.5)
 	t.check("the pier is dry", not tr.wading(pier) and tr.on_pier(pier))
-	t.check("a tile beside the pier is water", tr.wading(t.arena.tile_center(7.2, 9.5)))
+	t.check("a tile beside the pier is water", tr.wading(t.arena.tile_center(6.2, 9.5)))
 	t.check("the goblin's half does not wade", not tr.wading(t.tile(8, 22)))
 	t.check("the island is not swimmable", not tr.swim_ok(t.tile(8, 12)))
 	t.check("the flood and the river are", tr.swim_ok(t.tile(8, 4)) and tr.swim_ok(t.tile(8, 14)))
@@ -115,3 +116,37 @@ func test_plain_flag_keeps_the_old_board(t) -> void:
 	t.arena.terrain.setup(t.arena, ["plain", "plain"])
 	t.check("no water anywhere", not t.arena.terrain.active)
 	t.check("shrimp walk on land again", t.arena.can_deploy(0, "shrimp", t.tile(8, 22)))
+
+
+func test_wading_puts_out_a_burn(t) -> void:
+	_board(t)
+	var m: Node = t.spawn("militia", 0, 8, 22)
+	m.deploy_timer = 0.0
+	m.apply_burn(40.0)
+	t.check("burning on dry land", int(m.status) == int(DDUnit.Status.BURN))
+	m.position = t.tile(8, 8)
+	await t.ticks(2)
+	t.check("the flood puts it out and slows it", int(m.status) == int(DDUnit.Status.SLOW), "status %d" % int(m.status))
+	t.near("no burn left", float(m.burn_stack), 0.0)
+
+
+func test_a_fallen_jelly_tower_gets_a_bridge_to_the_commander(t) -> void:
+	_board(t)
+	var tr = t.arena.terrain
+	var leg: Vector2 = t.arena.tile_center(7.0, 6.0)
+	var corner: Vector2 = t.arena.tile_center(9.0, 6.0)
+	var run: Vector2 = t.arena.tile_center(9.0, 4.6)
+	t.check("no bridge while the tower stands", tr.wading(leg) and tr.wading(run))
+	var side: Node = null
+	for tw in t.arena.towers:
+		if is_instance_valid(tw) and int(tw.team) == 1 and not bool(tw.crown) and t.arena.col_f(tw.position) < 9.0:
+			side = tw
+	side.take_damage(99999.0, side.position)
+	await t.ticks(1)
+	t.check("the tower fell", bool(side.dead))
+	t.check("decking over the ruin", not tr.wading(t.arena.tile_center(5.6, 6.6)))
+	t.check("along the tower's row", not tr.wading(leg) and tr.on_pier(leg))
+	t.check("the turn", not tr.wading(corner))
+	t.check("and on to the commander", not tr.wading(run))
+	t.check("the water beside it is still water", tr.wading(t.arena.tile_center(7.0, 7.2)) and tr.wading(t.arena.tile_center(10.2, 5.0)))
+	t.check("the other side's bridge is not there yet", tr.wading(t.arena.tile_center(11.0, 6.0)))

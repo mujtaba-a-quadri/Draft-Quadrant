@@ -10,13 +10,15 @@ extends RefCounted
 ##   "flood"   the Celestial Jelly: the whole half is water except an island two
 ##             tiles deep along the river (its last two tiles at either edge are
 ##             water too, joining the flood to the river) and a one tile pier
-##             from the island straight into each side tower. The jelly's side
-##             towers stand FLOOD_SHIFT tiles further in.
+##             from the island straight into each side tower, in line with the
+##             river bridge in front of it. When one of the jelly's side towers
+##             falls, a one tile bridge goes from its ruin to the commander's
+##             tower with a right angle turn (add_ruin_bridge).
 ##
 ## Rules (all in tile space, x = column, y = row):
 ##   ground troops: anywhere on the board but the river (bridges excepted);
 ##                  in flood water (not the island, a pier or a channel) they
-##                  wade, which slows them (arena.WADE_SLOW).
+##                  wade, which slows them (arena.WADE_SLOW) and puts out a burn.
 ##   water troops (`swims` on the card): only in water, which is the river
 ##                  (under the bridges too), a channel, the flood and under a
 ##                  pier. They path through it on a tile grid (AStarGrid2D).
@@ -26,8 +28,6 @@ extends RefCounted
 const PLAIN := "plain"
 const CHANNEL := "channel"
 const FLOOD := "flood"
-## How far in (toward the middle column) the jelly's side towers stand.
-const FLOOD_SHIFT := 1.0
 ## The pier's half width: one tile wide, on the tower's middle line.
 const PIER_HALF := 0.5
 
@@ -41,6 +41,9 @@ var swim_tiles := {}
 var nearest_swim := {}
 var shore_dist := {}
 var astar: AStarGrid2D = null
+## per team: the bridges laid from fallen side towers to the commander, each
+## [x0, x1, y0, y1] like the piers
+var ruin_bridges := [[], []]
 
 
 func setup(a, styles: Array) -> void:
@@ -61,11 +64,17 @@ func half_of(row: float) -> int:
 	return -1
 
 
-## Middle column of each side tower for a style.
-static func side_tower_cols(s: String) -> Array:
-	if s == FLOOD:
-		return [5.0 + FLOOD_SHIFT, 13.0 - FLOOD_SHIFT]
+## Middle column of each side tower (every style: the jelly's are in line too).
+static func side_tower_cols(_s: String = "") -> Array:
 	return [5.0, 13.0]
+
+
+## The commander's middle column and row for a team.
+const CROWN_COL := 9.0
+
+
+func _crown_row(team: int) -> float:
+	return 3.0 if team == 1 else 27.0
 
 
 ## The side towers' middle row for a team (their bodies span a tile either way).
@@ -108,7 +117,30 @@ func _piers(team: int) -> Array:
 			out.append([cx - PIER_HALF, cx + PIER_HALF, row + 1.0, isl.x])
 		else:
 			out.append([cx - PIER_HALF, cx + PIER_HALF, isl.y, row - 1.0])
+	out.append_array(ruin_bridges[team])
 	return out
+
+
+## A flooded side's tower at column `col` has fallen: decking over the ruin
+## (its 2 x 2, so the pier runs on), then one tile wide along the tower's row
+## to the commander's column, and a right angle turn straight to the
+## commander's tower. Both fallen, the two meet in a T in front of it.
+func add_ruin_bridge(team: int, col: float) -> void:
+	if style[team] != FLOOD:
+		return
+	var row := _tower_row(team)
+	var crow := _crown_row(team)
+	var h := PIER_HALF
+	var legs: Array = [
+		[col - 1.0, col + 1.0, row - 1.0, row + 1.0],
+		[minf(col, CROWN_COL) - h, maxf(col, CROWN_COL) + h, row - h, row + h],
+	]
+	# from the corner to the commander's near edge (its body spans a tile either way)
+	if team == 1:
+		legs.append([CROWN_COL - h, CROWN_COL + h, crow + 1.0, row + h])
+	else:
+		legs.append([CROWN_COL - h, CROWN_COL + h, row - h, crow - 1.0])
+	(ruin_bridges[team] as Array).append_array(legs)
 
 
 static func _in(r: Array, x: float, y: float) -> bool:
@@ -331,9 +363,6 @@ func water_rects() -> Array:
 	var out: Array = []
 	for team in 2:
 		match String(style[team]):
-			CHANNEL:
-				for r in _channels(team):
-					out.append(_rect(r))
 			FLOOD:
 				# runs of rows with the same shape merged into one rect each
 				var isl := _island_rows(team)
@@ -356,6 +385,37 @@ func water_rects() -> Array:
 						out.append(_rect([float(arena.GRID_W) - 2.0, c1, y0, y1]))
 					else:
 						out.append(_rect([c0, c1, y0, y1]))
+	return out
+
+
+## The channels for drawing: [screen rect, unit vector of the flow (toward
+## the river), screen rect of the water down its middle].
+func channel_draw() -> Array:
+	var out: Array = []
+	for team in 2:
+		if style[team] != CHANNEL:
+			continue
+		for r in _channels(team):
+			var mid := (float(r[0]) + float(r[1])) * 0.5
+			var toward: float = float(arena.RIVER_TOP) if team == 1 else float(arena.RIVER_BOTTOM) + 1.0
+			var flow: Vector2 = (arena.tile_center(mid, toward) - arena.tile_center(mid, _tower_row(team))).normalized()
+			var inner: Array = [float(r[0]) + CHANNEL_STONE, float(r[1]) - CHANNEL_STONE, float(r[2]), float(r[3])]
+			out.append([_rect(r), flow, _rect(inner)])
+	return out
+
+
+## How much of each side of a channel's tile is stone edging (picture only:
+## the whole tile is channel to walk and swim in).
+const CHANNEL_STONE := 0.22
+
+
+## The flooded halves' islands, screen rects (for the shallows drawn round them).
+func island_rects() -> Array:
+	var out: Array = []
+	for team in 2:
+		if style[team] == FLOOD:
+			var isl := _island_rows(team)
+			out.append(_rect([2.0, float(arena.GRID_W) - 2.0, isl.x, isl.y]))
 	return out
 
 

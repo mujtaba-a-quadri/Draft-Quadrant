@@ -760,9 +760,44 @@ func _process(delta: float) -> void:
 			arena.spawn_troop("fu", 0, arena.tile_center(9.5, 20.5))
 			arena.spawn_troop("fu", 1, arena.tile_center(9.5, 9.5))
 			print("[bench] %d units" % arena.units.size())
+	elif scenario == "relicshelf":
+		# Tab view, R: the all-relics shelf with two relics taken
+		if _at(0.3):
+			arena.set_view_mode(1)
+			arena.toggle_relic_shelf()
+			arena.debug_toggle_relic("new_shoes")
+			arena.debug_toggle_relic("stun_grenade")
+		if _at(1.2):
+			print("[relicshelf] held %s" % str(arena.relics[0]))
+			if shot_dir != "":
+				await _capture()
+			get_tree().quit()
+	elif scenario == "newrelics":
+		# the seven relics of 2026-12-14 in the column, a Hasted militia squad,
+		# one carrying the Stun Grenade; one picture with --shots=
+		if _at(0.3):
+			arena.bot_players = [false, false]
+			for b in arena.bots:
+				if b != null and is_instance_valid(b):
+					b.enabled = false
+			arena.relics[0] = ["food_chain", "gambler_chip", "new_shoes", "altar", "stun_grenade", "insults", "recycle_bin"]
+			arena.relic_charge[0] = {"new_shoes": 10.0, "stun_grenade": 10.0, "recycle_bin": 3.0}
+			arena.hands[0] = ["militia", "hero", "slate"]
+			arena.hand_ids[0] = []
+			arena._sync_ids(0)
+			arena.gold[0] = 10.0
+			arena.deploy(0, 0, arena.tile_center(8.5, 21.5))
+		if _at(2.2):
+			for u in arena.units:
+				if is_instance_valid(u) and not u.dead:
+					print("[newrelics] %s status=%d grenade=%.1f" % [u.kind, int(u.status), float(u.grenade_stun)])
+			if shot_dir != "":
+				await _capture()
+			get_tree().quit()
 	elif scenario == "terrain":
-		# the goblin's channels on the left, the jelly's flood on the right, a
-		# shrimp in each channel and a militia wading; one picture with --shots=
+		# the goblin's channels on the left, the jelly's flood on the right (one
+		# side tower knocked down, so its bridge shows), a shrimp in each channel
+		# and a militia wading; one picture with --shots=
 		if _at(0.3):
 			arena.bot_players = [false, false]
 			for b in arena.bots:
@@ -774,7 +809,15 @@ func _process(delta: float) -> void:
 			arena.spawn_troop("mantisshrimp", 0, arena.tile_center(14.5, 21.5))
 			arena.spawn_troop("militia", 0, arena.tile_center(8.5, 9.5))
 			arena.spawn_troop("shrimp", 1, arena.tile_center(8.5, 4.5))
+			# one of the jelly's side towers down: its bridge to the commander
+			for tw in arena.towers.duplicate():
+				if is_instance_valid(tw) and int(tw.team) == 1 and not bool(tw.crown) and arena.col_f(tw.position) < 9.0:
+					tw.take_damage(99999.0, tw.position)
+		if _at(1.4):
+			# a late drop, so the picture catches its ripples young
+			arena.spawn_troop("militia", 1, arena.tile_center(10.5, 8.5))
 		if _at(3.0):
+			print("[terrain] ripples %d" % arena.ripples.size())
 			for u in arena.units:
 				if is_instance_valid(u) and not u.dead:
 					print("[terrain] %s team %d at col %.2f row %d swimmer=%s status=%d" % [u.kind, u.team, arena.col_f(u.position), arena.tile_of(u.position).y, str(u.swimmer), int(u.status)])

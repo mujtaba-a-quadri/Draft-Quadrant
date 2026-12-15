@@ -24,6 +24,24 @@ extends RefCounted
 ##   fuel                           run_state.gd / reward_screen.gd: Fuel for the Fire
 ##   reveal_drafts                  run_state.draft_known(): every Card Reward room on
 ##                                  the map shows its kind
+##   tribe_bonus [{from, to, mult}] arena.tribe_mult() (from unit.take_damage): a unit
+##                                  of a `from` tribe hits a unit of a `to` tribe
+##                                  `mult` times as hard
+##   gamble                         run_state.gamble_reward() / reward_screen.gd: a third
+##                                  Spoils of War choice, nothing or both paths
+##   charge {every, gives, ...}     arena: fills over `every` s, then waits full until
+##                                  used: "haste" (the next troop played: `mult` faster
+##                                  for `secs` s, a status), "grenade" (the next troop
+##                                  played carries one: at its death every enemy troop
+##                                  within `radius` tiles is stunned `stun` s),
+##                                  "recycle" (the next card a full hand throws away
+##                                  pays 1 gold)
+##   altar {reach, heal}            arena.unit_died(): a unit dying within `reach` tiles
+##                                  (edge to edge) of one of your towers heals that
+##                                  tower `heal` of the unit's max HP
+##   insults                        arena.insult_target() (from unit._acquire): the
+##                                  enemy's troops go for your costliest unit, unless
+##                                  one of your towers is in their reach
 ## `starter` relics belong to a commander and are never awarded; `placeholder`
 ## ones do nothing yet.
 
@@ -77,6 +95,44 @@ const RELICS := {
 		"name": "Cartographer's Spyglass",
 		"text": "Every Card Reward room on the map shows its kind, however far away.",
 		"reveal_drafts": true,
+	},
+	"food_chain": {
+		"name": "Food Chain",
+		"text": "Your Human units deal 25% more damage to animals (Beast, Reptile, Bug, Aquatic). Your Undead units deal 25% more damage to Humans.",
+		"tribe_bonus": [
+			{"from": ["Human"], "to": ["Beast", "Reptile", "Bug", "Aquatic"], "mult": 1.25},
+			{"from": ["Undead"], "to": ["Human"], "mult": 1.25},
+		],
+	},
+	"gambler_chip": {
+		"name": "Gold Gambler Chip",
+		"text": "After a fight, instead of taking one of the two Spoils of War you may gamble: a 50% chance of nothing, a 50% chance of both.",
+		"gamble": true,
+	},
+	"new_shoes": {
+		"name": "New Shoes",
+		"text": "Charges every 10 seconds. When charged, the next troop you play is Hasted (30% faster) for 4 seconds.",
+		"charge": {"every": 10.0, "gives": "haste", "mult": 0.3, "secs": 4.0},
+	},
+	"altar": {
+		"name": "Sacrificial Altar",
+		"text": "When any unit dies within 1 tile of one of your towers, that tower restores 10% of the unit's max HP.",
+		"altar": {"reach": 1.0, "heal": 0.1},
+	},
+	"stun_grenade": {
+		"name": "Stun Grenade",
+		"text": "Charges every 10 seconds. When charged, the next troop you play carries a stun grenade. When it dies, the grenade goes off: every enemy troop within 1.5 tiles is stunned for 3 seconds.",
+		"charge": {"every": 10.0, "gives": "grenade", "stun": 3.0, "radius": 1.5},
+	},
+	"insults": {
+		"name": "Book of Insults",
+		"text": "Enemy troops always go for your most expensive unit, unless one of your towers is in their reach.",
+		"insults": true,
+	},
+	"recycle_bin": {
+		"name": "Recycle Bin",
+		"text": "Charges every 6 seconds. When charged, the next card your full hand throws away gives you 1 gold.",
+		"charge": {"every": 6.0, "gives": "recycle"},
 	},
 	# the commanders' own, one each, from the start of a run
 	"fuel": {

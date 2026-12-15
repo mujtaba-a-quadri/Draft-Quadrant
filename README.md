@@ -127,6 +127,7 @@ One act for now; the boss and the shop are placeholders.
 | 1 / 2 / 3 (**Tab / debug view only**) | Debug gold: +1 to player 1 / both players / player 2 |
 | Tab (dual view) | Shows floating **damage numbers** on troops: white under 20, amber 20+, red on a killing hit |
 | A (**Tab / debug view only**) | Toggle the **all-cards overlay**: a scrolling grid of every card, 8 per row, with **BUILDINGS / TROOPS / SPELLS** filter buttons above it (click to filter, click again to clear, several at once allowed — the header says what is showing). Click a card to arm and place it for free. Placing on the **top half** deploys it for the opponent; on **purple (both-controlled)** tiles the side is random |
+| R (**Tab / debug view only**, not after the match ends) | Toggle the **all-relics overlay** in the same spot (it closes the card one and the other way round): every relic, 8 per row, hover one for what it does. **Click a relic to take it**: it works in this fight at once (a start-of-fight bonus like the Whetstone's lands immediately) and, in a run, stays yours for the rest of the run. Relics you hold are outlined in gold; **click one again to give it back** (a start bonus it already gave stays for this fight) |
 | S (**Tab / debug view only**) | Start the **elite encounter**: the opponent and all three of their towers are replaced by the **Ballista Matriarch** (see below). In a run, the elite fight draws her or the Kraken |
 | R | Restart after a match ends |
 
@@ -179,25 +180,29 @@ is the same size, shrunk so the whole column fits the panel.
   showing, the name and text only on hover).
 * Three towers per side: two princess towers and one **commander (king) tower**, **250 HP each**. Princess towers shoot **7 tiles**, the commander tower **8**.
   The princess towers stand in line with the bridges (centred on columns 5 and 13,
-  rows 6 and 24; on the Celestial Jelly's side a tile further in, on 6 and 12, see
-  **Water** below); the commanders sit at rows 3 and 27. Their hitbox is a circle of
+  rows 6 and 24); the commanders sit at rows 3 and 27. Their hitbox is a circle of
   0.9 tiles. A princess tower is drawn as an **8/2 eight-pointed star** (two squares, one turned
   45°, outline only) with its tips 1.0 tile out (`DDTower.STAR_TIP_T`), so the hitbox comes close
   to the tips without reaching them (`--scenario=towerstar` draws the hitbox rings). `--towers=diamond` draws the princess towers as diamond keeps (looks
   only; `res://scenes/tower_mock.tscn` compares the shapes against the hitbox).
   **Taking the commander tower wins the match outright** — princess towers alone never end it.
 * **Water.** Each half's ground follows its commander (`scripts/terrain.gd`):
-  * **Celestial Jelly**: the whole half is **flooded**, except an **island two
+  * **Celestial Jelly**: the whole half is **flooded** (still water: a pixel-art
+    net of light caustics and twinkling glints; a troop set down in it sends
+    out rings that slowly grow to 4 tiles across and vanish), except an **island two
     tiles deep** along the river (its last **two tiles at either edge** are water,
     joining the flood to the river) and a **one-tile pier** from the island
-    straight into each princess tower. Those towers stand a tile further in
-    (columns 6 and 12), so each pier is one tile off the river bridge in front of it.
+    straight into each princess tower, in line with the river bridge in front
+    of it. When one of the jelly's princess towers **falls**, a one-tile bridge
+    is laid from its ruin along its row to the commander's column, then turns
+    a right angle straight into the commander's tower (both fallen: a T).
   * **Every other commander**: a **one-tile channel** from each princess tower's
     outer flank (the tile column between the tower and the board's edge,
-    columns 3 and 14, alongside the tower) down to the river.
+    columns 3 and 14, alongside the tower) down to the river: a stone-lined
+    race with water running fast down its middle.
   * **Ground troops** go anywhere but the river (bridges excepted). In the
-    jelly's flood they **wade: Slow 40 %** while in it (a burn already on them
-    runs out first). The island, the piers and the channels are dry going.
+    jelly's flood they **wade: Slow 40 %** while in it, and **the water puts out
+    a burn**. The island, the piers, the ruin bridges and the channels are dry going.
   * **Water troops** (`swims`: Pistol Shrimp, Mantis Shrimp) **never leave the
     water**: the river (under the bridges too), the channels and the flood. They
     are played only on water tiles and path through it; a target they cannot get
@@ -499,6 +504,13 @@ screen). They sit in a column left of the board, a second column once you hold m
 | **Lucky 7** | Whenever your gold climbs from 7 to 8 over time, you get 2 gold instead of 1 (gifts like the Metronome's do not count). Its ring fills with your gold on the way to 8 |
 | **Field Dressing** | Your commander heals 10 at the start of each fight |
 | **Bottomless Satchel** | Your hand holds 1 more card (7) |
+| **Food Chain** | Your **Human** units deal **25 % more** to animals (**Beast, Reptile, Bug, Aquatic**); your **Undead** units deal 25 % more to **Humans**. Direct hits only (not burn, poison or spells) |
+| **Gold Gambler Chip** | On the Spoils of War screen, a third choice: **Gamble**. 50 %: **nothing** at all (no relic, no raid, no card reward). 50 %: **both**, one of their relics, then the raid and the card reward. The flip is fixed by the run seed and room |
+| **New Shoes** | Charges over **10 s**. Charged, the **next troop** you play is **Hasted** for **4 s**: 30 % faster, drawn **green** (a status like Slow and Burn: it replaces them and they replace it). Every body of that card gets it |
+| **Sacrificial Altar** | When **any unit** (either side's) dies within **1 tile** (edge to edge) of one of your towers, the nearest such tower heals **10 % of that unit's max HP** |
+| **Stun Grenade** | Charges over **10 s**. Charged, the **next troop** you play carries a stun grenade (one body of the card; drawn over its head; not a status). When it **dies**, however it dies, the grenade goes off like the Snowman's blast: **every enemy troop within 1.5 tiles (3 across)** is **stunned 3 s**, a yellow burst. Towers are not stunned |
+| **Book of Insults** | Enemy troops **always go for your most expensive unit** (by card cost, nearest on a tie, however far away), unless one of your towers is in their reach. Troops that pick their own targets (the Wolf Pack, the dart frog, Laniakea, Femme Fatale, the Azure Drake) ignore it; ants, which only hit buildings, go for your costliest building |
+| **Recycle Bin** | Charges over **6 s**. Charged, the next card your **full hand throws away** on a draw gives you **1 gold** |
 | **Fuel for the Fire** (Flammenmeister's own) | Skip a card reward and the next one shows **4 cards**, but you cannot take just 1: **skip** (and the next stays this way) or **take 2 and remove a card** from your deck (then the next is normal) |
 | **Warlord's Horn** (the Goblin Warlord's own) | Your king tower deals 1.5x damage |
 | **Abyssal Pearl** (the Jelly's own) | When you drop to 0 gold, the pearl floats down from the relic column and becomes your **first gold**; the gold that was filling carries on as the second. Spend the pearl (back to no whole gold) and it floats back up; once a first gold of your own has come in, the next drop to 0 brings it down again. While it rests, its ring fills with that first gold |

@@ -44,12 +44,20 @@ static func _board(ci: CanvasItem, a) -> void:
 			ci.draw_rect(span, Color(0.92, 0.35, 0.35, 0.07))
 		elif row > a.BAND_BOTTOM:
 			ci.draw_rect(span, Color(0.35, 0.55, 1.0, 0.07))
-	# each half's own water (terrain.gd): the channels, or the jelly's flood
+	# each half's own water (terrain.gd): the jelly's flood, or the channels
 	_terrain_water(ci, a)
+	_channels(ci, a)
 	# river
 	var river_span: Rect2 = a.tile_rect(a.col_min(a.RIVER_TOP), a.RIVER_TOP).merge(
 		a.tile_rect(a.col_max(a.RIVER_BOTTOM), a.RIVER_BOTTOM))
-	ci.draw_rect(river_span, a.WATER)
+	# the same pixel caustics as the jelly's still water, a shade darker (deep:
+	# no wading in), the net sliding downstream a whole pixel at a time
+	var deep: Color = a.WATER.darkened(RIVER_DARKEN)
+	ci.draw_rect(river_span, deep)
+	var rtex: Texture2D = _caustics(deep)
+	var flow: float = floorf(fmod(a.clock * RIVER_FLOW, float(rtex.get_width())))
+	var shift := Vector2(0.0, flow) if a.LANDSCAPE else Vector2(flow, 0.0)
+	_tile_texture(ci, rtex, river_span, a.board_rect().position + shift)
 	for i in 6:
 		var phase: float = a.clock * 0.8 + float(i)
 		if a.LANDSCAPE:
@@ -74,8 +82,13 @@ static func _board(ci: CanvasItem, a) -> void:
 				var y3: float = br.position.y + 6.0 + float(k) * 16.0
 				ci.draw_line(Vector2(br.position.x + 2.0, y3), Vector2(br.end.x - 2.0, y3), Color(0.45, 0.31, 0.2), 1.5, true)
 		ci.draw_rect(br, DDArt.OUTLINE, false, 2.5)
-	# the jelly's piers, island to tower
-	for pr in a.terrain.pier_rects():
+	# the jelly's piers, island to tower, and the bridges laid from a fallen
+	# side tower to the commander: outlines first, decks over them, so where
+	# pieces join they read as one deck
+	var piers: Array = a.terrain.pier_rects()
+	for pr in piers:
+		ci.draw_rect(pr, DDArt.OUTLINE, false, 5.0)
+	for pr in piers:
 		ci.draw_rect(pr, a.WOOD)
 		var long_x: bool = pr.size.x > pr.size.y
 		var n: int = int((pr.size.x if long_x else pr.size.y) / 12.0)
@@ -86,7 +99,6 @@ static func _board(ci: CanvasItem, a) -> void:
 			else:
 				var py: float = pr.position.y + float(k) * pr.size.y / float(n)
 				ci.draw_line(Vector2(pr.position.x + 2.0, py), Vector2(pr.end.x - 2.0, py), Color(0.45, 0.31, 0.2), 1.5, true)
-		ci.draw_rect(pr, DDArt.OUTLINE, false, 2.5)
 	# (control tint lives in DDControlLayer so it only repaints on change)
 	# one dashed line down the middle of the arena, splitting the two lanes: it
 	# runs the whole length of the board, from one commander's end to the other
@@ -111,32 +123,234 @@ static func _board(ci: CanvasItem, a) -> void:
 	ci.draw_rect(a.tile_rect(a.col_min(a.GRID_H - 1), a.BAND_BOTTOM + 1).merge(a.tile_rect(a.col_max(a.GRID_H - 1), a.GRID_H - 1)), DDArt.OUTLINE, false, 4.0)
 
 
-## The halves' water: plain fills in the river's colour with a few drifting
-## glints, which run toward the river (the way the water flows).
+## The jelly's flood: still water, after the pixel-art reference. No drift:
+## a baked net of lighter caustic cells (_caustics), a pale shallow fringe
+## where it meets the island, a few white glints that twinkle in place, and
+## the ripples of troops set down in it (arena.ripples).
 static func _terrain_water(ci: CanvasItem, a) -> void:
 	var rects: Array = a.terrain.water_rects()
 	if rects.is_empty():
 		return
-	for r in rects:
-		ci.draw_rect(r, a.WATER)
+	var water: Color = a.WATER
+	var tex: Texture2D = _caustics(water)
+	var bd: Rect2 = a.board_rect()
 	for r in rects:
 		var rr: Rect2 = r
-		# a glint per tile or so, offset by the rect so neighbours do not march in step
-		var long_x: bool = rr.size.x >= rr.size.y
-		var length: float = rr.size.x if long_x else rr.size.y
-		var across: float = rr.size.y if long_x else rr.size.x
-		var count: int = maxi(1, int(length * across / (a.TILE * a.TILE * 3.0)))
-		for i in count:
-			var seed_f: float = float(i) * 7.31 + rr.position.x * 0.013 + rr.position.y * 0.029
-			var along: float = fmod(a.clock * 18.0 + fmod(seed_f * 53.0, length), length)
-			var side: float = 6.0 + fmod(seed_f * 97.0, maxf(1.0, across - 12.0))
-			var seg: float = minf(14.0, length - along)
-			if seg < 3.0:
+		ci.draw_rect(rr, water)
+		# the patch tiles the board from its corner, so neighbouring rects line up
+		_tile_texture(ci, tex, rr, bd.position)
+	# the shallows round the island: two pale bands, stepped like pixel art (the
+	# river, drawn after, covers the side that faces it)
+	for isl in a.terrain.island_rects():
+		var ir: Rect2 = isl
+		var t: float = a.TILE
+		ci.draw_rect(ir.grow(t * 0.12), Color(water.lightened(0.45), 0.7), false, t * 0.24)
+		ci.draw_rect(ir.grow(t * 0.33), Color(water.lightened(0.3), 0.45), false, t * 0.18)
+	# glints: fixed spots that light up now and then, never move
+	for r in rects:
+		var rr2: Rect2 = r
+		var count: int = int(rr2.size.x * rr2.size.y / (a.TILE * a.TILE * 1.6))
+		for k in count:
+			var hx: float = _hash01(int(rr2.position.x), int(rr2.position.y), k * 3 + 1)
+			var hy: float = _hash01(int(rr2.position.x), int(rr2.position.y), k * 3 + 2)
+			var ph: float = _hash01(int(rr2.position.x), int(rr2.position.y), k * 3 + 3)
+			var lit: float = sin(a.clock * (0.7 + ph * 0.8) + ph * TAU * 3.0)
+			if lit < 0.75:
 				continue
-			if long_x:
-				ci.draw_line(rr.position + Vector2(along, side), rr.position + Vector2(along + seg, side), a.WATER_HI, 2.0, true)
+			var al: float = (lit - 0.75) / 0.25
+			var at := (rr2.position + Vector2(hx * rr2.size.x, hy * rr2.size.y)).floor()
+			var g := Color(1, 1, 1, al)
+			# a 3 px pixel: a dot, a dash or a little cross
+			ci.draw_rect(Rect2(at, Vector2(3, 3)), g)
+			if ph > 0.4:
+				ci.draw_rect(Rect2(at + Vector2(3, 0), Vector2(3, 3)), g)
+			if ph > 0.75:
+				ci.draw_rect(Rect2(at + Vector2(0, 3), Vector2(3, 3)), g)
+				ci.draw_rect(Rect2(at + Vector2(0, -3), Vector2(3, 3)), g)
+	_ripples(ci, a, water)
+
+
+## Fill `rr` with copies of a square texture laid edge to edge from `origin`
+## (each copy clipped to the rect), so separate rects tiled from the same
+## origin line up, and moving the origin slides the pattern.
+static func _tile_texture(ci: CanvasItem, tex: Texture2D, rr: Rect2, origin: Vector2) -> void:
+	var ps: float = float(tex.get_width())
+	var i0 := int(floorf((rr.position.x - origin.x) / ps))
+	var i1 := int(floorf((rr.end.x - origin.x - 0.01) / ps))
+	var j0 := int(floorf((rr.position.y - origin.y) / ps))
+	var j1 := int(floorf((rr.end.y - origin.y - 0.01) / ps))
+	for i in range(i0, i1 + 1):
+		for j in range(j0, j1 + 1):
+			var cell := Rect2(origin + Vector2(float(i), float(j)) * ps, Vector2(ps, ps))
+			var part: Rect2 = cell.intersection(rr)
+			if part.size.x <= 0.0 or part.size.y <= 0.0:
+				continue
+			ci.draw_texture_rect_region(tex, part, Rect2(part.position - cell.position, part.size))
+
+
+## The river: how much darker than WATER (the deep water ground troops cannot
+## wade), and how fast its caustics slide downstream, px a second.
+const RIVER_DARKEN := 0.25
+const RIVER_FLOW := 26.0
+
+
+## Rings spreading from a troop set down in the still water: RIPPLE_RINGS of
+## them, RIPPLE_GAP s apart, each growing to RIPPLE_MAX tiles across over
+## RIPPLE_TIME s, fading as it goes, gone when it gets there.
+const RIPPLE_MAX := 4.0
+const RIPPLE_TIME := 3.2
+const RIPPLE_RINGS := 3
+const RIPPLE_GAP := 0.45
+
+
+static func _ripples(ci: CanvasItem, a, water: Color) -> void:
+	var ring_col: Color = water.lightened(0.55)
+	for rp in a.ripples:
+		var age: float = a.clock - float(rp[1])
+		for k in RIPPLE_RINGS:
+			var f: float = (age - float(k) * RIPPLE_GAP) / RIPPLE_TIME
+			if f <= 0.0 or f >= 1.0:
+				continue
+			var d: float = lerpf(0.3, RIPPLE_MAX, f)
+			var rad: float = d * 0.5 * a.TILE
+			var al: float = (1.0 - f * f) * (0.9 - 0.2 * float(k))
+			ci.draw_arc(rp[0], rad, 0.0, TAU, maxi(16, int(rad * 0.6)), Color(ring_col, al), 2.0, false)
+
+
+## The caustic net, baked once per water colour (cached by colour): a 96 x 96 Voronoi of jittered
+## cells that wraps at its edges (so it tiles), the cell borders lighter, each
+## cell a shade off the next, scaled up 3x without smoothing so it reads as
+## pixel art. Its own integer hash, not the RNG: nothing in a match changes.
+const CAUSTIC_N := 96
+const CAUSTIC_CELLS := 11
+const CAUSTIC_SCALE := 3
+## one baked texture per water colour (the flood's and the river's)
+static var _caustic_cache := {}
+
+
+static func _caustics(water: Color) -> Texture2D:
+	if _caustic_cache.has(water):
+		return _caustic_cache[water]
+	var n := CAUSTIC_N
+	var c := CAUSTIC_CELLS
+	var cs: float = float(n) / float(c)
+	var pts: Array = []
+	for cy in c:
+		for cx in c:
+			pts.append(Vector2(float(cx) + 0.12 + 0.76 * _hash01(cx, cy, 11), float(cy) + 0.12 + 0.76 * _hash01(cx, cy, 12)))
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var edge_a: Color = water.lightened(0.28)
+	var edge_b: Color = water.lightened(0.16)
+	for y in n:
+		for x in n:
+			var px := Vector2((float(x) + 0.5) / cs, (float(y) + 0.5) / cs)
+			var gx := int(floorf(px.x))
+			var gy := int(floorf(px.y))
+			var d1 := INF
+			var d2 := INF
+			var own := 0
+			for oy in range(-1, 2):
+				for ox in range(-1, 2):
+					var cx2 := gx + ox
+					var cy2 := gy + oy
+					var wx := posmod(cx2, c)
+					var wy := posmod(cy2, c)
+					var q: Vector2 = pts[wy * c + wx] + Vector2(float(cx2 - wx), float(cy2 - wy))
+					var d: float = px.distance_to(q)
+					if d < d1:
+						d2 = d1
+						d1 = d
+						own = wy * c + wx
+					elif d < d2:
+						d2 = d
+			var col: Color = Color(water, 0.0)
+			if d2 - d1 < 0.07:
+				col = edge_a if _hash01(own, 0, 13) > 0.35 else edge_b
+			elif d2 - d1 < 0.13 and _hash01(own, 1, 14) > 0.6:
+				col = Color(edge_b, 0.55)
 			else:
-				ci.draw_line(rr.position + Vector2(side, along), rr.position + Vector2(side, along + seg), a.WATER_HI, 2.0, true)
+				# the cell itself: a touch darker or lighter, see-through
+				var sh: float = _hash01(own, 2, 15) - 0.5
+				col = Color(water.lightened(0.08) if sh > 0.0 else water.darkened(0.08), absf(sh) * 0.5)
+			img.set_pixel(x, y, col)
+	img.resize(n * CAUSTIC_SCALE, n * CAUSTIC_SCALE, Image.INTERPOLATE_NEAREST)
+	var tex := ImageTexture.create_from_image(img)
+	_caustic_cache[water] = tex
+	return tex
+
+
+static func _hash01(x: int, y: int, k: int) -> float:
+	var h: int = (x * 73856093) ^ (y * 19349663) ^ (k * 83492791)
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	return float(h & 0xFFFF) / 65536.0
+
+
+const STONE := Color(0.56, 0.55, 0.52)
+const STONE_DARK := Color(0.36, 0.35, 0.33)
+const STONE_HI := Color(0.72, 0.71, 0.67)
+## How fast a channel's water runs, in pixels a second (the river drifts at 26).
+const CHANNEL_FLOW := 75.0
+
+
+## The channels: a stone-lined race, its blocks laid along both edges, and a
+## strip of water down the middle running fast toward the river.
+static func _channels(ci: CanvasItem, a) -> void:
+	for c in a.terrain.channel_draw():
+		var r: Rect2 = c[0]
+		var flow: Vector2 = c[1]
+		var w: Rect2 = c[2]
+		var along_x: bool = absf(flow.x) > absf(flow.y)
+		ci.draw_rect(r, STONE)
+		# the blocks: a joint across each edge strip every ~half tile, the two
+		# edges offset by half a block like laid stone
+		var length: float = r.size.x if along_x else r.size.y
+		var block: float = a.TILE * 0.5
+		var n: int = maxi(1, int(roundf(length / block)))
+		block = length / float(n)
+		for side in 2:
+			var strip: Rect2
+			if along_x:
+				strip = Rect2(r.position.x, r.position.y if side == 0 else w.end.y, r.size.x, (w.position.y - r.position.y) if side == 0 else (r.end.y - w.end.y))
+			else:
+				strip = Rect2(r.position.x if side == 0 else w.end.x, r.position.y, (w.position.x - r.position.x) if side == 0 else (r.end.x - w.end.x), r.size.y)
+			var shift: float = 0.0 if side == 0 else block * 0.5
+			for k in range(0, n + 1):
+				var at: float = float(k) * block + shift
+				if at <= 1.0 or at >= length - 1.0:
+					continue
+				if along_x:
+					ci.draw_line(Vector2(strip.position.x + at, strip.position.y), Vector2(strip.position.x + at, strip.end.y), STONE_DARK, 1.5)
+				else:
+					ci.draw_line(Vector2(strip.position.x, strip.position.y + at), Vector2(strip.end.x, strip.position.y + at), STONE_DARK, 1.5)
+		# the water, with a light lip where it meets the stone
+		ci.draw_rect(w, a.WATER)
+		ci.draw_rect(w, STONE_HI, false, 1.5)
+		# fast streaks running toward the river, in two staggered lanes
+		var across: float = w.size.y if along_x else w.size.x
+		var span: float = w.size.x if along_x else w.size.y
+		var head: float = flow.x if along_x else flow.y
+		for lane in 2:
+			var off: float = across * (0.3 if lane == 0 else 0.7)
+			var gap: float = 30.0
+			var travel: float = fmod(a.clock * CHANNEL_FLOW + float(lane) * gap * 0.5, gap)
+			var k2: float = -gap
+			while k2 < span + gap:
+				# position along the strip, measured in the flow's direction
+				var p0: float = k2 + travel
+				var s0: float = clampf(p0, 0.0, span)
+				var s1: float = clampf(p0 + 12.0, 0.0, span)
+				if s1 - s0 > 2.0:
+					if head < 0.0:
+						var t0: float = span - s1
+						s1 = span - s0
+						s0 = t0
+					if along_x:
+						ci.draw_line(Vector2(w.position.x + s0, w.position.y + off), Vector2(w.position.x + s1, w.position.y + off), a.WATER_HI, 1.6, true)
+					else:
+						ci.draw_line(Vector2(w.position.x + off, w.position.y + s0), Vector2(w.position.x + off, w.position.y + s1), a.WATER_HI, 1.6, true)
+				k2 += gap
+		ci.draw_rect(r, DDArt.OUTLINE, false, 2.0)
 
 
 # ---------------------------------------------------------------- deploy hint

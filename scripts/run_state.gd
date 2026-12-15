@@ -156,6 +156,11 @@ var rewarded := false
 ## The card taken from the beaten enemy's deck on the "raid" path (see
 ## reward_paths), before the card reward; "" until one is.
 var stolen := ""
+## The Gold Gambler Chip on this reward: 0 not gambled, 1 lost (no reward), 2
+## won (both paths: a relic of theirs, then the raid and the card reward).
+var gambled := 0
+## the relic a won gamble took ("" until then)
+var gamble_relic := ""
 ## What the title screen asked for: "match" (a plain match with the whole
 ## collection), "run" (a fresh run), or "" (launched straight into the arena:
 ## the old default, a run unless --match / a dev flag says otherwise).
@@ -776,6 +781,8 @@ func report(winner: int, commander_left: float, sides: Array = []) -> void:
 	room_done = true
 	rewarded = false
 	stolen = ""
+	gambled = 0
+	gamble_relic = ""
 	# a relic after every elite, and after every 2nd regular fight won
 	var due := false
 	if String(e.get("type", "battle")) == "elite":
@@ -958,15 +965,46 @@ func enemy_deck_choices() -> Array:
 	return out
 
 
-## The relic path: one of the enemy's relics is yours, and that is the reward.
+## The relic path: one of the enemy's relics is yours, and that is the reward
+## (a won gamble goes on to the raid instead).
 func take_enemy_relic(id: String) -> bool:
 	if not reward_paths() or stolen != "" or not enemy_relic_choices().has(id):
 		return false
+	if gambled == 2 and gamble_relic != "":
+		# a won gamble gives one relic, not every one of theirs
+		return false
 	relics.append(id)
+	if gambled == 2:
+		gamble_relic = id
+		if not history.is_empty():
+			history[-1]["gamble_relic"] = id
+		return true
 	rewarded = true
 	if not history.is_empty():
 		history[-1]["reward"] = "relic:%s" % id
 	return true
+
+
+## The Gold Gambler Chip may be flipped: held, a Spoils of War choice with both
+## paths open, nothing taken yet.
+func can_gamble() -> bool:
+	return reward_paths() and relics.has("gambler_chip") and gambled == 0 and stolen == "" 		and not enemy_relic_choices().is_empty() and not enemy_deck_choices().is_empty()
+
+
+## Flip it: the same result every time for this run and room (no rerolls). Won
+## (true): both paths, a relic first. Lost: no reward at all.
+func gamble_reward() -> bool:
+	if not can_gamble():
+		return false
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("gamble:%d:%d:%d" % [run_seed, pos.y, pos.x])
+	var won := rng.randf() < 0.5
+	gambled = 2 if won else 1
+	if not won:
+		rewarded = true
+	if not history.is_empty():
+		history[-1]["reward"] = "gamble:%s" % ("won" if won else "lost")
+	return won
 
 
 ## The raid path, first half: a card from the enemy's deck goes into yours. The

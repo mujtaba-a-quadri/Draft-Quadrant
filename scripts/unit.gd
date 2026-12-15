@@ -338,10 +338,19 @@ var is_b := false
 var occupied_tiles: Array = []
 var footprint: Array = [1, 1]
 var summon_cd := 0.0
-enum Status { NONE, SLOW, BURN }
+enum Status { NONE, SLOW, BURN, HASTE }
 var status: int = Status.NONE
 var slow_amount := 0.0
 var slow_time := 0.0
+## Haste (New Shoes): `haste_amount` faster for `haste_time` s. A status like
+## the others: it replaces, and is replaced by, a slow or a burn.
+var haste_amount := 0.0
+var haste_time := 0.0
+## Stun Grenade: seconds the blast at its death stuns every enemy troop within
+## `grenade_radius` tiles (0: no grenade). Not a status, so it rides along with
+## whatever status it has.
+var grenade_stun := 0.0
+var grenade_radius := 1.5
 const BURN_RATE := 0.4
 var burn_stack := 0.0
 var burn_ticks := 0
@@ -589,6 +598,8 @@ func clear_status() -> void:
 	status = Status.NONE
 	slow_amount = 0.0
 	slow_time = 0.0
+	haste_amount = 0.0
+	haste_time = 0.0
 	burn_stack = 0.0
 	burn_ticks = 0
 	burn_timer = 0.0
@@ -601,9 +612,30 @@ func slow(amount: float, seconds: float) -> void:
 		burn_stack = 0.0
 		burn_ticks = 0
 		burn_timer = 0.0
+		haste_amount = 0.0
+		haste_time = 0.0
 	status = Status.SLOW
 	slow_amount = amount
 	slow_time = maxf(slow_time, seconds)
+
+
+## Haste: `amount` faster (0.3 = 30 %) for `seconds`, replacing any slow or burn.
+func haste(amount: float, seconds: float) -> void:
+	if dead or amount <= 0.0:
+		return
+	if status != Status.HASTE:
+		clear_status()
+	status = Status.HASTE
+	haste_amount = maxf(haste_amount, amount)
+	haste_time = maxf(haste_time, seconds)
+
+
+## What the status does to walking speed: a slow takes its share off, a haste
+## adds its share (1.0 with neither).
+func _speed_mult() -> float:
+	if status == Status.HASTE:
+		return 1.0 + haste_amount
+	return 1.0 - (slow_amount if status == Status.SLOW else 0.0)
 
 
 ## Burn: a stack that eats BURN_RATE (40 %) of itself per second. Four seconds without a
@@ -614,6 +646,8 @@ func apply_burn(amount: float, max_ticks: int = 4) -> void:
 	if status != Status.BURN:
 		slow_amount = 0.0
 		slow_time = 0.0
+		haste_amount = 0.0
+		haste_time = 0.0
 		burn_timer = 1.0
 	status = Status.BURN
 	burn_stack += amount
@@ -801,6 +835,9 @@ func _physics_process(delta: float) -> void:
 		# landed (or never dropped: a summon set down at once, a skeleton rising)
 		dropping = false
 		arena.roster_ver += 1
+		# set down in the jelly's still water: rings spread out (picture only)
+		if not flying and arena.terrain.active and arena.terrain.wading(position):
+			arena.spawn_ripple(position)
 	if deploy_timer > 0.0:
 		deploy_timer = maxf(0.0, deploy_timer - delta)
 		_redraw_due = true
@@ -872,6 +909,10 @@ func _physics_process(delta: float) -> void:
 	elif status == Status.SLOW:
 		slow_time = maxf(0.0, slow_time - delta)
 		if slow_time <= 0.0:
+			clear_status()
+	elif status == Status.HASTE:
+		haste_time = maxf(0.0, haste_time - delta)
+		if haste_time <= 0.0:
 			clear_status()
 	if not flying and not swimmer and not stationary and arena.terrain.active and arena.terrain.wading(position):
 		_wade()
@@ -955,7 +996,7 @@ func _physics_process(delta: float) -> void:
 		if cand != null and cand.get_instance_id() != target.get_instance_id():
 			var d_new: float = arena.tiles_between(position, cand.position)
 			var d_old: float = arena.tiles_between(position, target.position)
-			if d_new < d_old - 0.3:
+			if d_new < d_old - 0.3 or cand == arena.insult_target(self):
 				target = cand
 
 	if target == null and not stationary:
@@ -1118,12 +1159,10 @@ func _end_charge() -> void:
 	speed = ground_speed
 
 
-## Wading in the jelly's flood: Slow while in it, refreshed every tick. A burn
-## is left to run out first (one status at a time, and water should not be the
-## cure for fire); a stronger slow already on it is kept.
+## Wading in the jelly's flood: Slow while in it, refreshed every tick. The
+## water puts a burn out (one status at a time: the Slow replaces it); a
+## stronger slow already on it is kept.
 func _wade() -> void:
-	if status == Status.BURN:
-		return
 	if status == Status.SLOW and slow_amount >= arena.WADE_SLOW:
 		slow_time = maxf(slow_time, arena.WADE_TIME)
 		return
@@ -1174,7 +1213,7 @@ func _move(delta: float, at: Vector2 = Vector2.INF) -> void:
 	dir = dir.normalized()
 	if absf(dir.x) > 0.05:
 		facing = signf(dir.x)
-	var spd := speed * (1.0 - (slow_amount if status == Status.SLOW else 0.0))
+	var spd := speed * _speed_mult()
 	if shield_up:
 		spd *= float(shield_cfg["move_mult"])
 	var old := position
@@ -3192,7 +3231,7 @@ func _tick_frog(delta: float) -> void:
 	if frog_hop_t > 0.0:
 		var hop_time: float = float(frog_cfg["hop_time"])
 		var step: float = float(frog_cfg["hop"]) / hop_time
-		var spd: float = step * (1.0 - (slow_amount if status == Status.SLOW else 0.0))
+		var spd: float = step * _speed_mult()
 		position += frog_dir * spd * float(arena.TILE) * minf(delta, frog_hop_t)
 		frog_hop_t = maxf(0.0, frog_hop_t - delta)
 		moved_this_frame = true
@@ -3638,7 +3677,7 @@ func _step_to(goal: Vector2, spd: float, delta: float, keep_facing: bool = false
 	var dl := dir.length()
 	if dl < 0.001:
 		return
-	var s: float = spd * (1.0 - (slow_amount if status == Status.SLOW else 0.0)) * float(arena.TILE) * delta
+	var s: float = spd * _speed_mult() * float(arena.TILE) * delta
 	var old := position
 	position += dir / dl * minf(s, dl)
 	_gate_step(old)
@@ -3647,7 +3686,29 @@ func _step_to(goal: Vector2, spd: float, delta: float, keep_facing: bool = false
 	moved_this_frame = true
 
 
+## Whether this unit could attack `e` at all (air, buildings only, troops only,
+## the water), whatever the distance.
+func _can_hit(e: Node) -> bool:
+	if e.get("flying") == true and not hits_air:
+		return false
+	if buildings_only and not e.is_building():
+		return false
+	if troops_only and (e.is_building() or e.is_tower()):
+		return false
+	if phase2 and not (e.is_building() or e.is_tower()):
+		return false
+	if arena.is_doomed(e):
+		return false
+	if (swimmer or e.get("swimmer") == true) and not _reachable(e):
+		return false
+	return true
+
+
 func _acquire() -> Node:
+	# the enemy's Book of Insults: its costliest unit, unless a tower is in reach
+	var insulted: Node = arena.insult_target(self)
+	if insulted != null:
+		return insulted
 	if targets_weakest:
 		var weakest: Node = null
 		var worst_hp := INF
@@ -3711,6 +3772,10 @@ func _acquire() -> Node:
 func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 	if dead or amount <= 0.0 or invincible:
 		return
+	# Food Chain: a relic's tribe bonus for the attacker (1.0 almost always)
+	var tm: float = arena.tribe_mult(attacker, self)
+	if tm != 1.0:
+		amount *= tm
 	# the attacker's Puissance and this side's Armor (direct hits only)
 	var taken: float = arena.scale_hit(amount, team)
 	if curled and not curl_cfg.is_empty():
@@ -3942,6 +4007,12 @@ func _die() -> void:
 	# every unit that dies gives its soul to any Lich standing, either side
 	if not is_building():
 		arena.soul_released(self)
+	# the Stun Grenade goes off as it falls, however it fell (like the snowman's
+	# blast): every enemy troop within grenade_radius tiles is stunned
+	if grenade_stun > 0.0:
+		arena.grenade_blast(position, grenade_radius, grenade_stun, team)
+	# the Sacrificial Altar
+	arena.unit_died(self)
 	# mini confetti in the card's accent and the owner's colour
 	arena.spawn_unit_confetti(position, kind, team, radius_t)
 	arena.unregister(self)
@@ -4312,6 +4383,10 @@ func _draw() -> void:
 	if status == Status.SLOW:
 		draw_circle(Vector2.ZERO, px * 1.15, Color(0.18, 0.32, 0.85, 0.45))
 		draw_arc(Vector2.ZERO, px * 1.15, 0.0, TAU, 20, Color(0.35, 0.55, 1.0, 0.6), 2.0, true)
+	elif status == Status.HASTE:
+		# Haste: green, the way a slow is blue
+		draw_circle(Vector2.ZERO, px * 1.15, Color(0.2, 0.78, 0.3, 0.42))
+		draw_arc(Vector2.ZERO, px * 1.15, 0.0, TAU, 20, Color(0.45, 1.0, 0.5, 0.65), 2.0, true)
 	elif status == Status.BURN:
 		var c := burn_color(burn_ticks, burn_max_ticks)
 		var pulse := 0.2 + 0.5 * burn_pulse
@@ -4325,6 +4400,9 @@ func _draw() -> void:
 		_draw_gravity()
 	if poison > 0.0:
 		DDArt.poison_badge(self, Vector2(-px - 4.0, -px - 4.0 - lift), poison, poison_timer / POISON_PERIOD)
+	if grenade_stun > 0.0:
+		# the Stun Grenade it carries, bobbing over its head
+		DDArt.stun_grenade(self, Vector2(0.0, -px - 16.0 - lift + sin(clock * 3.0) * 2.0), 7.0)
 	for w in soul_wisps:
 		# a soul on its way in from where its body fell
 		var wf: float = clampf(float(w[1]) / WISP_FLY, 0.0, 1.0)
