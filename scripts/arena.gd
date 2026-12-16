@@ -82,15 +82,12 @@ const PARASITE_TIERS := [[20.0, "parasite1"], [60.0, "parasite2"], [150.0, "para
 
 
 ## A hit of `amount` on a body of `victim_team`, after the attacker's Puissance
-## and the victim's Armor. Every direct hit on a unit, tower or boss passes
-## through here (their take_damage); damage over time does not (dot_hit). A
-## direct hit always comes from the other side, so the attacker is never
-## needed. With both at zero the hit is returned untouched, bit for bit.
-func scale_hit(amount: float, victim_team: int) -> float:
-	if dot_hit:
-		# consumed by the tick itself, so anything its death sets off (a
-		# snowman's blast) counts as a direct hit again
-		dot_hit = false
+## and the victim's Armor. Direct hits scale; damage over time (`dot = true`)
+## passes through untouched. A direct hit always comes from the other side, so
+## the attacker is never needed. With both stats at zero the hit is returned
+## untouched, bit for bit.
+func scale_hit(amount: float, victim_team: int, dot: bool = false) -> float:
+	if dot:
 		return amount
 	if amount <= 0.0 or victim_team < 0 or victim_team > 1:
 		return amount
@@ -101,12 +98,40 @@ func scale_hit(amount: float, victim_team: int) -> float:
 	return maxf(1.0, amount + p - a)
 
 
+## Whether `target` is something deal_damage() can hurt.
+func can_damage(target: Node) -> bool:
+	return target != null and is_instance_valid(target) and target.has_method("apply_damage")
+
+
+## Every hit in the arena goes through here: unit, tower, boss, ability alike.
+## `dot` marks damage over time (burn, poison, the drone; see tick_damage), which
+## Puissance and Armor leave alone. In order:
+##   1. the target's pre_damage(), if it has one: a unit's ferry hands the hit to
+##      its rider, and Food Chain's tribe bonus is applied (-1 = done with)
+##   2. scale_hit(): the attacker's Puissance and the victim's Armor
+##   3. the target's apply_damage(taken, from, attacker, dot, amount), which
+##      does its own guards (invincible, untargetable, a diving kraken) and
+##      reactions; `amount` is the hit before scaling
+## Returns the damage the target took.
+func deal_damage(target: Node, amount: float, from: Vector2 = Vector2.ZERO, attacker: Node = null, dot: bool = false) -> float:
+	if not can_damage(target) or amount <= 0.0 or target.get("dead") == true:
+		return 0.0
+	if target.has_method("pre_damage"):
+		amount = float(target.pre_damage(amount, from, attacker, dot))
+		if amount < 0.0:
+			return 0.0
+	var victim_team: int = int(target.get("team")) if target.get("team") != null else -1
+	var taken: float = scale_hit(amount, victim_team, dot)
+	return float(target.apply_damage(taken, from, attacker, dot, amount))
+
+
 ## A damage-over-time tick (burn, poison, the drone) on `body`, from its own
-## spot: marked so Puissance and Armor leave it alone.
-func tick_damage(body: Node, amount: float) -> void:
-	dot_hit = true
-	body.take_damage(amount, body.position)
-	dot_hit = false
+## spot: routed through deal_damage() with `dot = true` so Puissance and Armor
+## leave it alone.
+func tick_damage(body: Node, amount: float) -> float:
+	if body == null or not is_instance_valid(body):
+		return 0.0
+	return deal_damage(body, amount, body.position, null, true)
 
 
 func add_puissance(team: int, n: float) -> void:
@@ -825,9 +850,6 @@ var ability_aim := -1
 ## relics) and builds from there. See scale_hit().
 var puissance := [0.0, 0.0]
 var armor := [0.0, 0.0]
-## True only while a damage-over-time tick is being dealt (tick_damage), so
-## scale_hit leaves it alone.
-var dot_hit := false
 
 ## Relics (scripts/relic_db.gd), per team: side 0's come from the run (or
 ## --relics=a,b for a plain match); side 1 has none yet. Their timers run on
@@ -875,7 +897,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		# the bot sim and the dev captures keep the stock colours, so their output
 		# does not depend on what this machine picked in the options
-		if a.begins_with("--botsim=") or a.begins_with("--scenario=") or a.begins_with("--shots=") or a == "--demo":
+		if a.begins_with("--botsim") or a.begins_with("--scenario=") or a.begins_with("--shots=") or a == "--demo":
 			colors_forced = true
 		if a == "--bots=both":
 			bot_players = [true, true]
@@ -975,7 +997,7 @@ func _apply_run() -> bool:
 		var want := Run.menu_choice != "match"
 		var run_seed := -1
 		for a in OS.get_cmdline_user_args():
-			if a == "--match" or a.begins_with("--botsim=") or a.begins_with("--scenario=") \
+			if a == "--match" or a.begins_with("--botsim") or a.begins_with("--scenario=") \
 					or a.begins_with("--shots=") or a == "--demo":
 				want = false
 		for a in OS.get_cmdline_user_args():
@@ -1011,7 +1033,7 @@ func _apply_run() -> bool:
 func _pick_bridges(in_run: bool) -> void:
 	var three := not in_run
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--botsim=") or a.begins_with("--scenario=") or a.begins_with("--shots=") or a == "--demo":
+		if a.begins_with("--botsim") or a.begins_with("--scenario=") or a.begins_with("--shots=") or a == "--demo":
 			three = false
 	for a in OS.get_cmdline_user_args():
 		if a == "--bridges=3":
@@ -1121,7 +1143,12 @@ func _setup_bots() -> void:
 	for p in 2:
 		if not bool(bot_players[p]):
 			continue
-		var b = DDBot.new()
+		# Player 1 (opponent) uses v3 bot; player 0 uses v1 (for --bots=both testing)
+		var b: Node = null
+		if p == 1:
+			b = DDBot3.new()
+		else:
+			b = DDBot.new()
 		b.setup(self, p, 9001 + p * 7)
 		add_child(b)
 		bots[p] = b
@@ -1176,6 +1203,20 @@ func _dev_hook() -> void:
 			var sim := DDBotSim.new()
 			sim.setup(self, int(a.substr(9)))
 			sim.name = "BotSim"
+			add_child(sim)
+			return
+		if a.begins_with("--botsim3="):
+			var sim := DDBotSim.new()
+			sim.setup(self, int(a.substr(10)))
+			sim.mode = "v3"
+			sim.name = "BotSim3"
+			add_child(sim)
+			return
+		if a.begins_with("--botsim3v2="):
+			var sim := DDBotSim.new()
+			sim.setup(self, int(a.substr(12)))
+			sim.mode = "v3v2"
+			sim.name = "BotSim3v2"
 			add_child(sim)
 			return
 		if a.begins_with("--shots=") or a == "--demo" or a.begins_with("--scenario="):
@@ -2594,7 +2635,7 @@ func spell_blast(center: Vector2, radius_t: float, dmg: float, team: int, tower_
 		if e.is_tower() and tower_mult != 1.0:
 			amount = dmg * tower_mult
 		if amount > 0.0:
-			e.take_damage(amount, center)
+			deal_damage(e, amount, center)
 		if burn > 0.0 and e.has_method("apply_burn"):
 			e.apply_burn(burn, burn_ticks)
 		if knock_tiles > 0.0 and not e.is_tower():
@@ -2808,9 +2849,9 @@ func damage_at_point(center: Vector2, radius_t: float, dmg: float, team: int, to
 		var d: float = tiles_between(center, e.position)
 		if radius_t <= 0.0:
 			if d <= float(e.get_radius_t()) + 0.25:
-				e.take_damage(amount, center)
+				deal_damage(e, amount, center)
 		elif d <= radius_t + float(e.get_radius_t()) * 0.5:
-			e.take_damage(amount, center)
+			deal_damage(e, amount, center)
 
 
 func show_damage() -> bool:
@@ -2832,7 +2873,7 @@ func death_aoe(center: Vector2, radius_t: float, dmg: float, slow_amount: float,
 			continue
 		if tiles_between(center, e.position) > radius_t + float(e.get_radius_t()) * 0.5:
 			continue
-		e.take_damage(dmg, center)
+		deal_damage(e, dmg, center)
 		if e.has_method("slow"):
 			e.slow(slow_amount, slow_time)
 	var b := DDBurst.new()

@@ -48,7 +48,7 @@ const CARDS := {
 		"type": "troop",
 		"tribe": "Goblin",
 		"blurb": "Splash potions. Below half HP he turns on his own tower and blows up.",
-		"hp": 90.0, "dmg": 45.0, "speed": 1.05, "reach": 3.2, "interval": 2.0,
+		"hp": 120.0, "dmg": 45.0, "speed": 1.05, "reach": 3.2, "interval": 1.8,
 		"radius": 0.42, "splash": 1.4, "aggro": 7.5, "stationary": false, "lifetime": 0.0,
 		"buildings_only": false,
 		"hits_air": true,
@@ -592,7 +592,7 @@ const CARDS := {
 		"tribe": "Divine",
 		"blurb": "A rider on a black warhorse, headed for the nearest building. After 1.5 seconds on the move the horse breaks into a charge and she drops her lance: anything small in her path is run through, and the building takes the full charge.",
 		# dmg / reach / interval: her lance once she has stopped at the building
-		"hp": 280.0, "dmg": 32.0, "speed": 0.9, "reach": 0.5, "interval": 1.5,
+		"hp": 180.0, "dmg": 32.0, "speed": 0.9, "reach": 0.5, "interval": 1.3,
 		"radius": 0.65, "splash": 0.0, "aggro": 7.5, "stationary": false, "lifetime": 0.0,
 		"buildings_only": true,
 		# after `delay` s moving without a break the horse charges at speed x
@@ -823,7 +823,7 @@ const CARDS := {
 		"type": "troop",
 		"tribe": "Human",
 		"blurb": "Holds still until his boomerang comes home. Kicks out of melee to throw again.",
-		"hp": 90.0, "dmg": 30.0, "speed": 1.1, "reach": 3.4, "interval": 1.4,
+		"hp": 100.0, "dmg": 30.0, "speed": 1.1, "reach": 3.4, "interval": 1.4,
 		"radius": 0.42, "splash": 0.0, "aggro": 6.5, "stationary": false, "lifetime": 0.0,
 		"buildings_only": false,
 		"hits_air": true,

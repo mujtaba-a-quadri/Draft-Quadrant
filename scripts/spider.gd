@@ -207,7 +207,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				burn_stack = maxf(0.0, burn_stack - tick_dmg)
 				burn_timer = 1.0
-				arena.tick_damage(self, tick_dmg)
+				arena.deal_damage(self, tick_dmg, position, null, true)
 				if dead:
 					return
 				# the last tick still lands, as on a troop; then the fire is out
@@ -516,7 +516,7 @@ func _tick_legs(delta: float) -> void:
 	strike_at = target.position
 	# stab with the leg on the target's side
 	strike_side = 1.0 if fwd.cross(target.position - position) >= 0.0 else -1.0
-	target.take_damage(dmg, position, self)
+	arena.deal_damage(target, dmg, position, self)
 	arena.shake(1.6)
 
 
@@ -621,8 +621,8 @@ func _launch(u: Node) -> void:
 		u.dead = true
 		arena.unregister(u)
 		u.queue_free()
-	elif u.has_method("take_damage"):
-		u.take_damage(99999.0, u.position)
+	elif arena.can_damage(u):
+		arena.deal_damage(u, 99999.0, u.position)
 
 
 # ----------------------------------------------------------------------- damage
@@ -637,10 +637,14 @@ func apply_burn(amount: float, max_ticks: int = 4) -> void:
 		burn_timer = 1.0
 
 
-func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
-	if dead or amount <= 0.0:
-		return
-	hp -= arena.scale_hit(amount, team)
+func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
+	arena.deal_damage(self, amount, from, attacker)
+
+
+func apply_damage(taken: float, _from: Vector2 = Vector2.ZERO, _attacker: Node = null, _dot: bool = false, amount: float = 0.0) -> float:
+	if dead or taken <= 0.0:
+		return 0.0
+	hp -= taken
 	flash = 0.5
 	if arena.show_damage():
 		arena.spawn_damage_text(position + Vector2(0.0, -radius_t * float(arena.TILE) - 8.0), amount,
@@ -658,6 +662,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 		modulate = Color(1.0, 1.0, 1.0, 0.35)
 		arena.on_tower_destroyed(self)
 	_redraw()
+	return taken
 
 
 # -------------------------------------------------------------------------- art

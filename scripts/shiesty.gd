@@ -98,7 +98,7 @@ func _physics_process(delta: float) -> void:
 		poison_timer -= delta
 		if poison_timer <= 0.0:
 			poison_timer += DDUnit.POISON_PERIOD
-			arena.tick_damage(self, poison * DDUnit.POISON_MULT)
+			arena.deal_damage(self, poison * DDUnit.POISON_MULT, position, null, true)
 			if dead:
 				return
 	if knock_time > 0.0:
@@ -154,7 +154,7 @@ func _physics_process(delta: float) -> void:
 
 func _land() -> void:
 	if is_instance_valid(target_tower) and not target_tower.dead:
-		target_tower.take_damage(dmg, position)
+		arena.deal_damage(target_tower, dmg, position)
 	var enemy_team := 1 - team
 	var steal: float = minf(1.0, float(arena.gold[enemy_team]))
 	if steal > 0.0:
@@ -255,7 +255,7 @@ func _tick_status(delta: float) -> void:
 				burn_stack = maxf(0.0, burn_stack - tick_dmg)
 				burn_ticks += 1
 				burn_pulse = 1.0
-				arena.tick_damage(self, tick_dmg)
+				arena.deal_damage(self, tick_dmg, position, null, true)
 				if dead or burn_ticks >= burn_max_ticks or burn_stack <= 0.0:
 					clear_status()
 	elif status == DDUnit.Status.SLOW:
@@ -316,10 +316,14 @@ func apply_impulse(dir: Vector2, tiles: float, duration: float) -> void:
 	stunned = 0.0
 
 
-func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
-	if dead or amount <= 0.0 or untargetable:
-		return
-	hp -= arena.scale_hit(amount, team)
+func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
+	arena.deal_damage(self, amount, from, attacker)
+
+
+func apply_damage(taken: float, _from: Vector2 = Vector2.ZERO, _attacker: Node = null, _dot: bool = false, _amount: float = 0.0) -> float:
+	if dead or taken <= 0.0 or untargetable:
+		return 0.0
+	hp -= taken
 	if hp <= 0.0:
 		var enemy_team := 1 - team
 		arena.stat_shiesty_caught += 1
@@ -330,6 +334,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 		arena.ability_payoff(team)
 		_finish()
 	queue_redraw()
+	return taken
 
 
 func _finish() -> void:

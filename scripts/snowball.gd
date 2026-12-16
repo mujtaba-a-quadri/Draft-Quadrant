@@ -133,7 +133,7 @@ func _sweep() -> void:
 		if hit.has(key):
 			continue
 		hit[key] = true
-		u.take_damage(roll_dmg * whole_height(), position, self)
+		area.deal_damage(u, roll_dmg * whole_height(), position, self)
 		if u.has_method("apply_impulse"):
 			u.apply_impulse(Vector2(dir, 0.0), push_t * whole_height(), 0.3)
 
@@ -164,7 +164,7 @@ func _burst() -> void:
 		var ahead: float = (u.position.x - position.x) * dir
 		if ahead < -(half_t + 1.2) * float(area.TILE) - r or ahead > (half_t + burst_ahead) * float(area.TILE) + r:
 			continue
-		u.take_damage(burst_dmg, position)
+		area.deal_damage(u, burst_dmg, position)
 		if u.has_method("slow"):
 			u.slow(slow_amount, slow_time)
 	for tw in area.towers.duplicate():
@@ -174,7 +174,7 @@ func _burst() -> void:
 			continue
 		if absf(tw.position.x - position.x) > float(area.TILE) * 1.6:
 			continue
-		tw.take_damage(burst_dmg * 0.4, position)
+		area.deal_damage(tw, burst_dmg * 0.4, position)
 	var b := DDBurst.new()
 	b.setup(area, maxf(height_t * 0.5, 1.0), Color(0.72, 0.88, 1.0))
 	b.position = position

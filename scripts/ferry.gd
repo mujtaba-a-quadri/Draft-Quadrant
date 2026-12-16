@@ -218,10 +218,10 @@ func released() -> void:
 
 ## A hit on her while she carries: the rider takes it, whatever it is (a blow,
 ## a splash, a burn or poison tick, the drone).
-func pass_on(amount: float, from: Vector2, attacker: Node) -> void:
+func pass_on(amount: float, from: Vector2, attacker: Node, dot: bool = false) -> void:
 	var u: Node = rider
 	var before: float = maxf(float(u.hp), 0.0)
-	u.take_damage(amount, from, attacker)
+	body.arena.deal_damage(u, amount, from, attacker, dot)
 	if body.drone_biting:
 		# the drone is in her, but this is the damage it did
 		body.drone_dealt += maxf(0.0, before - maxf(float(u.hp), 0.0))

@@ -384,7 +384,7 @@ func _gif_setup() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(gif_dir))
 	for u in arena.units.duplicate():
 		if is_instance_valid(u):
-			u.take_damage(999999.0, u.position)
+			arena.deal_damage(u, 999999.0, u.position)
 	arena.bot_players = [false, false]
 	gif_view = SubViewport.new()
 	gif_view.size = Vector2i(GIF_W, GIF_H)
@@ -812,7 +812,7 @@ func _process(delta: float) -> void:
 			# one of the jelly's side towers down: its bridge to the commander
 			for tw in arena.towers.duplicate():
 				if is_instance_valid(tw) and int(tw.team) == 1 and not bool(tw.crown) and arena.col_f(tw.position) < 9.0:
-					tw.take_damage(99999.0, tw.position)
+					arena.deal_damage(tw, 99999.0, tw.position)
 		if _at(1.4):
 			# a late drop, so the picture catches its ripples young
 			arena.spawn_troop("militia", 1, arena.tile_center(10.5, 8.5))
@@ -828,7 +828,7 @@ func _process(delta: float) -> void:
 		if _at(0.4):
 			for tw in arena.towers:
 				if is_instance_valid(tw) and int(tw.team) == 0:
-					tw.take_damage(999.0, tw.position)
+					arena.deal_damage(tw, 999.0, tw.position)
 			print("[win] match_over=%s winner=%d" % [str(arena.match_over), arena.winner])
 	if log_mode and elapsed >= next_log:
 		next_log += 1.0
@@ -859,7 +859,7 @@ func _kit_steps() -> void:
 		alch = arena.spawn_troop("alchemist", 0, arena.tile_center(3.5, 18.0))
 		arena.spawn_troop("snowman", 1, arena.tile_center(11.5, 12.0))
 	if _at(2.4) and alch != null and is_instance_valid(alch):
-		alch.take_damage(28.0, alch.position + Vector2(0, 24))
+		arena.deal_damage(alch, 28.0, alch.position + Vector2(0, 24))
 	if _at(6.5):
 		arena.spawn_troop("fireball", 1, arena.tile_center(8.0, 17.5))
 
@@ -884,7 +884,7 @@ func _checks_steps() -> void:
 		arena.spawn_troop("slate", 1, arena.tile_center(8.0, 16.6))
 		alch = arena.spawn_troop("alchemist", 0, arena.tile_center(3.0, 20.0))
 	if _at(1.0) and alch != null and is_instance_valid(alch):
-		alch.take_damage(28.0, alch.position + Vector2(0, 24))
+		arena.deal_damage(alch, 28.0, alch.position + Vector2(0, 24))
 
 
 func _click(pos: Vector2) -> void:
@@ -990,7 +990,7 @@ func _click_steps() -> void:
 func _dragon_steps() -> void:
 	if _at(0.3):
 		alch = arena.spawn_troop("dragon", 0, arena.tile_center(8.0, 16.0))
-		alch.take_damage(200.0, alch.position)
+		arena.deal_damage(alch, 200.0, alch.position)
 		print("[dragon] spawned hp=%d" % int(alch.hp))
 	if _at(2.0):
 		print("[dragon] airborne=%s pos=(%.1f,%.1f) prompt_p2=%s" % [
@@ -1206,7 +1206,7 @@ func _fu_steps() -> void:
 	if _at(3.2):
 		for u in arena.units.duplicate():
 			if is_instance_valid(u) and String(u.kind) == "snowman":
-				u.take_damage(9999.0, u.position)
+				arena.deal_damage(u, 9999.0, u.position)
 		print("[fu] dummy removed")
 	if _at(4.6):
 		print("[fu] after dummy gone has_projectile=%s (false = caught)" % str(alch.has_projectile))
@@ -1256,7 +1256,7 @@ func _swarm_steps() -> void:
 	if _at(1.2):
 		var d = arena.spawn_troop("dragon", 0, arena.tile_center(8.5, 16.0))
 		d.team = 1
-		d.take_damage(float(d.max_hp) * 0.6, d.position)
+		arena.deal_damage(d, float(d.max_hp) * 0.6, d.position)
 		print("[swarm] dragon for team 1 max=%d hp=%d" % [int(d.max_hp), int(d.hp)])
 	if elapsed > 1.3:
 		for u in arena.units:
@@ -1296,7 +1296,7 @@ func _juice_steps() -> void:
 	if _at(0.85):
 		print("[juice] t0.85 deploy_timer=%.2f moved=%.2f px" % [alch.deploy_timer, absf(alch.position.y - max_gap)])
 	if _at(0.95):
-		alch.take_damage(5.0, alch.position)
+		arena.deal_damage(alch, 5.0, alch.position)
 		print("[juice] hurt_frames right after damage=%d" % alch.hurt_frames)
 	if _at(1.35):
 		print("[juice] hurt_frames half a second later=%d" % alch.hurt_frames)
@@ -1366,7 +1366,7 @@ func _lizard_steps() -> void:
 	if _at(0.7):
 		print("[lizard] plain cone rows 18-21 widths: %s" % _cone_widths(0, 18, 4))
 	if _at(1.1):
-		alch.take_damage(99999.0, alch.position)
+		arena.deal_damage(alch, 99999.0, alch.position)
 		probe = arena.spawn_troop("lizard", 0, arena.tile_center(9.5, 18.5), true)
 		probe.speed = 0.0
 		probe.deploy_timer = 0.0
@@ -1375,12 +1375,12 @@ func _lizard_steps() -> void:
 	if _at(2.0):
 		for u in arena.units.duplicate():
 			if is_instance_valid(u):
-				u.take_damage(99999.0, u.position)
+				arena.deal_damage(u, 99999.0, u.position)
 		var tank = arena.spawn_troop("slate", 1, arena.tile_center(9.5, 15.5))
 		var weak = arena.spawn_troop("snowman", 1, arena.tile_center(9.5, 14.5))
 		tank.deploy_timer = 0.0
 		weak.deploy_timer = 0.0
-		weak.take_damage(60.0, weak.position)
+		arena.deal_damage(weak, 60.0, weak.position)
 		probe = arena.spawn_troop("lizard", 0, arena.tile_center(9.5, 18.5), true)
 		probe.deploy_timer = 0.0
 		alch = tank
@@ -1392,7 +1392,7 @@ func _lizard_steps() -> void:
 	if _at(3.4):
 		for u in arena.units.duplicate():
 			if is_instance_valid(u):
-				u.take_damage(99999.0, u.position)
+				arena.deal_damage(u, 99999.0, u.position)
 		var w = arena.spawn_troop("warren", 0, arena.tile_center(9.5, 18.5))
 		w.deploy_timer = 0.0
 		var h = arena.spawn_troop("hero", 1, arena.tile_center(9.5, 14.0))
@@ -1555,16 +1555,15 @@ func _scaling_steps() -> void:
 		# a burn tick ignores both
 		sc_hp = float(sc_dummy.hp)
 		arena.tick_damage(sc_dummy, 6.0)
-		print("[scale] burn tick of 6 with P 3: took %.0f (expect 6); dot flag left %s" % [sc_hp - float(sc_dummy.hp),
-			str(arena.dot_hit)])
+		print("[scale] burn tick of 6 with P 3: took %.0f (expect 6)" % [sc_hp - float(sc_dummy.hp)])
 		# a hit on a tower: the side's Puissance counts there too
 		var tw: Node = arena.crown_tower(1)
 		var thp: float = float(tw.hp)
-		tw.take_damage(10.0, tw.position + Vector2(40, 0), sc_mil)
+		arena.deal_damage(tw, 10.0, tw.position + Vector2(40, 0), sc_mil)
 		print("[scale] tower hit of 10 with P 3: took %.0f (expect 13)" % (thp - float(tw.hp)))
 		arena.add_armor(1, 2.0)
 		thp = float(tw.hp)
-		tw.take_damage(10.0, tw.position + Vector2(40, 0), sc_mil)
+		arena.deal_damage(tw, 10.0, tw.position + Vector2(40, 0), sc_mil)
 		print("[scale] same with tower side Armor 2: took %.0f (expect 11)" % (thp - float(tw.hp)))
 
 
@@ -1743,7 +1742,7 @@ func _lani_dummy(kind: String, at: Vector2) -> Node:
 func _lani_clear() -> void:
 	for u in arena.units.duplicate():
 		if is_instance_valid(u):
-			u.take_damage(99999.0, u.position)
+			arena.deal_damage(u, 99999.0, u.position)
 
 
 ## Laniakea's three cases: the cleave (arc + shove, nothing behind him), the leap
@@ -1936,12 +1935,12 @@ func _whelp_steps() -> void:
 			whelp_o.radius_t, whelp_foe.radius_t))
 	if _at(1.0):
 		print("[whelp] t1.0 curled=%s (expect true)" % str(whelp_o.curled))
-		whelp_foe.take_damage(9999.0, whelp_foe.position)
+		arena.deal_damage(whelp_foe, 9999.0, whelp_foe.position)
 	if _at(1.3):
 		print("[whelp] t1.3 hero gone, never hit: curled=%s (expect false)" % str(whelp_o.curled))
-		whelp_o.take_damage(20.0, whelp_o.position + Vector2(200, 0))
+		arena.deal_damage(whelp_o, 20.0, whelp_o.position + Vector2(200, 0))
 		print("[whelp] hit for 20 while open: hp=%d (expect 40) curled=%s" % [int(whelp_o.hp), str(whelp_o.curled)])
-		whelp_o.take_damage(20.0, whelp_o.position + Vector2(200, 0))
+		arena.deal_damage(whelp_o, 20.0, whelp_o.position + Vector2(200, 0))
 		print("[whelp] hit for 20 while curled: hp=%d (expect 36)" % int(whelp_o.hp))
 	if _at(3.0):
 		print("[whelp] t3.0 1.7 s after the hit: curled=%s (expect true)" % str(whelp_o.curled))
@@ -1949,12 +1948,12 @@ func _whelp_steps() -> void:
 		print("[whelp] t3.5 2.2 s after the hit: curled=%s (expect false)" % str(whelp_o.curled))
 		whelp_foe = _whelp_freeze("hero", whelp_o.position + Vector2(0.9 * t, 0.0))
 		whelp_at = whelp_o.position
-		whelp_o.take_damage(10.0, whelp_foe.position, whelp_foe)
+		arena.deal_damage(whelp_o, 10.0, whelp_foe.position, whelp_foe)
 	if _at(3.9):
 		print("[whelp] t3.9 melee blow: pushed %.2f tiles away from the hero (expect 0.25) curled=%s" % [
 			arena.tiles_between(whelp_at, whelp_o.position), str(whelp_o.curled)])
-		whelp_foe.take_damage(9999.0, whelp_foe.position)
-		whelp_o.take_damage(9999.0, whelp_o.position)
+		arena.deal_damage(whelp_foe, 9999.0, whelp_foe.position)
+		arena.deal_damage(whelp_o, 9999.0, whelp_o.position)
 		arena.gold[0] = 10.0
 		arena.hands[0][0] = "obsidian"
 		arena.deploy(0, 0, arena.tile_center(9.5, 24.5))
@@ -1963,7 +1962,7 @@ func _whelp_steps() -> void:
 	if _at(4.5):
 		for u in arena.units:
 			if is_instance_valid(u) and String(u.kind) == "obsidian":
-				u.take_damage(9999.0, u.position)
+				arena.deal_damage(u, 9999.0, u.position)
 		whelp_m = arena.spawn_troop("magma", 0, arena.tile_center(9.5, 22.5), true)
 		whelp_m.deploy_timer = 0.0
 		whelp_m.speed = 0.0
@@ -2001,7 +2000,7 @@ func _towerpick_steps() -> void:
 		print("[towerpick] t1.6 tower target is the hero=%s (expect true: the whelp is curled)" % str(pick_tower.target == pick_hero))
 	if _at(4.0):
 		print("[towerpick] t4.0 whelp hp=%d (expect 48: untouched) hero hp=%d" % [int(pick_whelp.hp), int(pick_hero.hp)])
-		pick_hero.take_damage(9999.0, pick_hero.position)
+		arena.deal_damage(pick_hero, 9999.0, pick_hero.position)
 	if _at(6.0):
 		print("[towerpick] t6.0 back on the whelp: target=%s whelp hp=%.1f (expect under 48, by 2.4 a shot) curled=%s" % [
 			str(pick_tower.target == pick_whelp), pick_whelp.hp, str(pick_whelp.curled)])
@@ -2044,7 +2043,7 @@ func _wu_steps() -> void:
 				d.hp = 9999.0
 				d.max_hp = 9999.0
 		wu.rage_hits = 8
-		wu.take_damage(wu.max_hp * 0.8, wu.position)
+		arena.deal_damage(wu, wu.max_hp * 0.8, wu.position)
 		print("[wu] cut to %d/%d with 8 banked: rage_t=%.1f regen=%.0f/s (expect 25) speed=%.2f (base %.2f)" % [
 			int(wu.hp), int(wu.max_hp), wu.rage_t, wu.rage_regen, wu.speed, wu.ground_speed])
 	if _at(6.5):
@@ -2100,7 +2099,7 @@ func _neko_steps() -> void:
 		print("[neko] t5.4 rats=%d at %s" % [_neko_count("ratbones"), str(offs)])
 	if _at(8.5):
 		print("[neko] t8.5 rats=%d, killing her mid-glow" % _neko_count("ratbones"))
-		neko.take_damage(9999.0, neko.position)
+		arena.deal_damage(neko, 9999.0, neko.position)
 	if _at(9.6):
 		print("[neko] t9.6 she is gone=%s rats=%d (expect 4)" % [str(not is_instance_valid(neko) or neko.dead), _neko_count("ratbones")])
 
@@ -2149,7 +2148,7 @@ func _gil_steps() -> void:
 	if _at(5.6):
 		print("[gil] t5.6 dummy dropped at 2.0: spear_away=%.2f (expect 0) target=%s" % [
 			enk.spear_away, str(enk.target == gil_dummy)])
-		enk.take_damage(99999.0, enk.position)
+		arena.deal_damage(enk, 99999.0, enk.position)
 		_lani_clear_except([gil])
 		gil_dummy = _lani_dummy("hero", gil.position + Vector2((2.25 + 0.5 + 0.45) * t, 0.0))
 		gil_dummy.hp = 9999.0
@@ -2385,8 +2384,8 @@ func _pennyair_steps() -> void:
 	if _at(4.0):
 		print("[pennyair] t4: flyer took %.0f, ground dummy took %.0f, swipes on flyer none (all damage in leaps of 20)" % [
 			99999.0 - pa_bird.hp, 99999.0 - pa_ground.hp])
-		pa_bird.take_damage(999999.0, pa_bird.position)
-		pa_ground.take_damage(999999.0, pa_ground.position)
+		arena.deal_damage(pa_bird, 999999.0, pa_bird.position)
+		arena.deal_damage(pa_ground, 999999.0, pa_ground.position)
 		pa_snow = arena.spawn_troop("snowman", 1, pa_penny.position + Vector2(2.0 * float(arena.TILE), 0.0), true)
 		pa_snow.deploy_timer = 0.0
 		pa_snow.max_hp = 9999.0
@@ -2472,7 +2471,7 @@ func _shiestyweb_steps() -> void:
 				elif t.y >= arena.RIVER_TOP and t.y <= arena.RIVER_BOTTOM:
 					deck_webs += 1
 			print("[shiestyweb] web ahead of a troop at bridge %+.1f: tiles %s" % [off, str(arena.spider.webs.keys())])
-			h.take_damage(99999.0, h.position)
+			arena.deal_damage(h, 99999.0, h.position)
 		print("[shiestyweb] web tiles on water %d (expect 0), on the bridge's whole tiles %d" % [water_webs, deck_webs])
 
 
@@ -2557,9 +2556,9 @@ func _phases_steps() -> void:
 		sm.deploy_timer = 0.0
 	if _at(0.6):
 		if scenario == "phaselead":
-			_ph_side_tower(1).take_damage(99999.0, Vector2.ZERO)
+			arena.deal_damage(_ph_side_tower(1), 99999.0, Vector2.ZERO)
 		if scenario == "phaseelite":
-			_ph_side_tower(0).take_damage(99999.0, Vector2.ZERO)
+			arena.deal_damage(_ph_side_tower(0), 99999.0, Vector2.ZERO)
 		arena.match_time_left = 0.05
 	if _at(0.8):
 		_ph_state("after single")
@@ -2567,7 +2566,7 @@ func _phases_steps() -> void:
 	if _at(1.0):
 		_ph_state("after double")
 	if _at(1.6) and scenario == "phases":
-		_ph_side_tower(1).take_damage(99999.0, Vector2.ZERO)
+		arena.deal_damage(_ph_side_tower(1), 99999.0, Vector2.ZERO)
 	if _at(1.8):
 		if scenario == "phaseelite":
 			arena.match_time_left = 0.05
@@ -2622,7 +2621,7 @@ func _nopres_steps() -> void:
 		if _at(t0):
 			for u in arena.units.duplicate():
 				if is_instance_valid(u) and int(u.team) == 0:
-					u.take_damage(99999.0, u.position)
+					arena.deal_damage(u, 99999.0, u.position)
 		if _at(t0 + 0.05):
 			var u: Node = arena.spawn_troop(String(kinds[i]), 0, arena.tile_center(9.5, 16.5))
 			for v in arena.units:
@@ -2723,7 +2722,7 @@ func _tweaks_steps() -> void:
 			# clear the troops played above (and the rats), so only wolves bite
 			for u in arena.units.duplicate():
 				if is_instance_valid(u) and not u.dead and int(u.team) == 0 and String(u.kind) != "wolves":
-					u.take_damage(99999.0, u.position)
+					arena.deal_damage(u, 99999.0, u.position)
 	if _at(2.0):
 		# out of every tower's range, so only the wolves hurt it
 		tw_dummy = _aa_dummy(arena.tile_center(9.5, 17.5))
@@ -2736,8 +2735,8 @@ func _tweaks_steps() -> void:
 		tw_hp = tw_dummy.hp
 	if _at(9.0):
 		print("[tweaks] 4 wolves: %d bites in 4 s" % int((tw_hp - tw_dummy.hp) / 10.0))
-		tw_wolves[0].take_damage(999.0, tw_wolves[0].position)
-		tw_wolves[1].take_damage(999.0, tw_wolves[1].position)
+		arena.deal_damage(tw_wolves[0], 999.0, tw_wolves[0].position)
+		arena.deal_damage(tw_wolves[1], 999.0, tw_wolves[1].position)
 		tw_hp = tw_dummy.hp
 	if _at(13.0):
 		print("[tweaks] 2 wolves: %d bites in 4 s (expect about the same)" % int((tw_hp - tw_dummy.hp) / 10.0))
@@ -2770,14 +2769,14 @@ func _mantis_steps() -> void:
 	if _at(2.5):
 		print("[mantis] t2.5 dummy took %d (male claws + female scythes); male state %d, female state %d" % [
 			int(99999.0 - mt_dummy.hp), int(mt_m.state), int(mt_f.state)])
-		mt_m.take_damage(mt_m.max_hp * 0.7, mt_m.position)
+		arena.deal_damage(mt_m, mt_m.max_hp * 0.7, mt_m.position)
 		print("[mantis] male at %.0f / %.0f: female devour phase %d (expect 0)" % [mt_m.hp, mt_m.max_hp, mt_f.devour_phase])
 	if _at(2.7):
-		mt_m.take_damage(mt_m.max_hp * 0.06, mt_m.position)
+		arena.deal_damage(mt_m, mt_m.max_hp * 0.06, mt_m.position)
 		print("[mantis] male at %.0f: female hp %.0f / %.0f" % [mt_m.hp, mt_f.hp, mt_f.max_hp])
 	if _at(2.8):
 		print("[mantis] t2.8 devour phase %d, male held %s invincible %s" % [mt_f.devour_phase, mt_m.held, mt_m.invincible])
-		mt_m.take_damage(500.0, mt_m.position)
+		arena.deal_damage(mt_m, 500.0, mt_m.position)
 		print("[mantis]   a 500 hit on him mid-leap: male hp %.0f dead %s (expect untouched)" % [mt_m.hp, mt_m.dead])
 	if _at(3.5):
 		print("[mantis] t3.5 male dead %s headless %s in units %s; female hp %.0f / %.0f (expect 150), rage %.1f s, speed %.3f, devoured %s" % [
@@ -2794,10 +2793,10 @@ func _mantis_steps() -> void:
 		mt_dummy.queue_free()
 		_mt_pair(arena.tile_center(4.5, 22.5))
 	if _at(6.6):
-		mt_m.take_damage(mt_m.max_hp * 0.8, mt_m.position)
+		arena.deal_damage(mt_m, mt_m.max_hp * 0.8, mt_m.position)
 	if _at(6.7):
 		print("[mantis] pair 2: devour phase %d; shooting her down mid-leap" % mt_f.devour_phase)
-		mt_f.take_damage(9999.0, mt_f.position)
+		arena.deal_damage(mt_f, 9999.0, mt_f.position)
 	if _at(6.8):
 		print("[mantis] pair 2: female dead %s; male held %s invincible %s dead %s (expect false false false)" % [
 			str(not is_instance_valid(mt_f) or mt_f.dead), mt_m.held, mt_m.invincible, mt_m.dead])
@@ -2943,13 +2942,13 @@ func _run_steps() -> void:
 	if _at(0.6):
 		var mine: Node = arena._king_of(0)
 		if run.floor_index == 0:
-			mine.take_damage(70.0, mine.position)
+			arena.deal_damage(mine, 70.0, mine.position)
 		var foe: Node = arena._king_of(1)
 		if run.floor_index < 2:
-			foe.take_damage(99999.0, foe.position)
+			arena.deal_damage(foe, 99999.0, foe.position)
 		else:
 			print("[run]   enemy side is the spider: %s" % str(arena.spider != null and is_instance_valid(arena.spider)))
-			mine.take_damage(99999.0, mine.position)
+			arena.deal_damage(mine, 99999.0, mine.position)
 		print("[run]   result: %s  run over=%s won_run=%s commander now %.0f" % [
 			str(run.last), str(run.over), str(run.won_run), run.commander_hp])
 	if _at(0.9):
@@ -2981,7 +2980,7 @@ func _run_steps() -> void:
 func _lani_clear_except(keep: Array) -> void:
 	for u in arena.units.duplicate():
 		if is_instance_valid(u) and not keep.has(u):
-			u.take_damage(99999.0, u.position)
+			arena.deal_damage(u, 99999.0, u.position)
 
 
 func _toss_steps() -> void:
@@ -3099,13 +3098,13 @@ func _spider_steps() -> void:
 		var tower_poison: Array = arena.towers.filter(func(t): return int(t.team) == 0).map(func(t): return int(t.poison))
 		print("[spider] t14.5 poison on my towers=%s (the parting spit lands on the nearest one)" % str(tower_poison))
 		for e in eggs:
-			e.take_damage(9999.0, e.position)
+			arena.deal_damage(e, 9999.0, e.position)
 	if _at(15.0):
 		var lings: int = arena.units.filter(func(u): return is_instance_valid(u) and String(u.kind) == "spiderling").size()
 		print("[spider] t15.0 spiderlings=%d (expect 1, hatched from the egg)" % lings)
-		sp.take_damage(sp.hp - 1.0, sp.position)
+		arena.deal_damage(sp, sp.hp - 1.0, sp.position)
 	if _at(15.5):
-		sp.take_damage(5.0, sp.position)
+		arena.deal_damage(sp, 5.0, sp.position)
 		print("[spider] killed: dead=%s match_over=%s winner=%d webs=%d" % [
 			str(sp.dead), str(arena.match_over), arena.winner, sp.webs.size()])
 
@@ -3162,10 +3161,10 @@ func _kraken_steps() -> void:
 		print("[kraken] t9.5 spin seen=%s tower hp=%s (arrows land on towers)" % [str(kraken_spun),
 			str(arena.towers.filter(func(t): return int(t.team) == 0).map(func(t): return int(t.hp)))])
 		if is_instance_valid(probe) and not probe.dead:
-			probe.take_damage(9999.0, probe.position)
+			arena.deal_damage(probe, 9999.0, probe.position)
 	if _at(10.0):
 		for a in kr.arms:
-			a.take_damage(9999.0, a.position)
+			arena.deal_damage(a, 9999.0, a.position)
 		print("[kraken] all tentacles killed: phase=%d body in towers=%s crown=%s arm hp=%s slow=%s" % [
 			kr.phase, str(arena.towers.has(kr)), str(arena.crown_tower(1) == kr),
 			str(kr.arms.map(func(a): return int(a.hp))), str(kr.arms[0].slow)])
@@ -3180,7 +3179,7 @@ func _kraken_steps() -> void:
 			str(kraken_away), grabs, str(kraken_held), int(kraken_hero.hp) if is_instance_valid(kraken_hero) else -1])
 	if _at(17.0):
 		print("[kraken] t17.0 small orbs seen at once=%d (expect 3-5 per big orb)" % kraken_small)
-		kr.take_damage(kr.hp + 1.0, kr.position)
+		arena.deal_damage(kr, kr.hp + 1.0, kr.position)
 		print("[kraken] killed: dead=%s match_over=%s winner=%d tentacles down=%s" % [
 			str(kr.dead), str(arena.match_over), arena.winner, str(kr.arms.map(func(a): return a.down))])
 
@@ -3260,7 +3259,7 @@ func _boomerang3_steps() -> void:
 	if _at(3.0):
 		for u in arena.units.duplicate():
 			if is_instance_valid(u):
-				u.take_damage(99999.0, u.position)
+				arena.deal_damage(u, 99999.0, u.position)
 		alch = arena.spawn_troop("fu", 0, arena.tile_center(4.5, 10.5))
 		alch.deploy_timer = 0.0
 		print("[rang] fu parked next to a tower, tower hp=%d" % int(arena.towers[1].hp))
@@ -3285,7 +3284,7 @@ func _fuair_steps() -> void:
 	if _at(2.2):
 		for u in arena.units.duplicate():
 			if is_instance_valid(u):
-				u.take_damage(99999.0, u.position)
+				arena.deal_damage(u, 99999.0, u.position)
 		alch = arena.spawn_troop("fu", 0, arena.tile_center(6.5, 18.5))
 		var ground = arena.spawn_troop("snowman", 1, arena.tile_center(6.5, 17.8))
 		alch.deploy_timer = 0.0
@@ -3302,7 +3301,7 @@ func _boulder2_steps() -> void:
 		var killer = arena.spawn_troop("hero", 1, arena.tile_center(11.0, 16.5))
 		alch = arena.spawn_troop("snowman", 1, arena.tile_center(9.5, 16.5))
 		probe = killer
-		idol.take_damage(999.0, killer.position, killer)
+		arena.deal_damage(idol, 999.0, killer.position, killer)
 		print("[boulder2] idol destroyed; a snowman sits 2 tiles away")
 	if _at(0.3):
 		print("[boulder2] t0.30 snowman y=%.2f (start)" % ((alch.position.y - arena.ORIGIN.y) / arena.TILE))
@@ -3384,7 +3383,7 @@ func _snowblast_steps() -> void:
 		var snow = arena.spawn_troop("snowman", 0, arena.tile_center(9.5, 18.5))
 		probe = arena.spawn_troop("hero", 1, arena.tile_center(9.0, 16.8))
 		alch = arena.spawn_troop("hero", 1, arena.tile_center(9.5, 12.5))
-		snow.take_damage(999.0, snow.position)
+		arena.deal_damage(snow, 999.0, snow.position)
 		print("[snow] detonated; near_hp=%d far_hp=%d near_slow=%.2f near_time=%.1f" % [
 			int(probe.hp), int(alch.hp), probe.slow_amount, probe.slow_time])
 	if _at(1.0):
@@ -3491,7 +3490,7 @@ func _ability_steps() -> void:
 	if _at(2.0):
 		for u in arena.units.duplicate():
 			if is_instance_valid(u) and String(u.kind) == "tentacle":
-				u.take_damage(999.0, u.position)
+				arena.deal_damage(u, 999.0, u.position)
 		print("[ability] tentacle killed -> victim stunned=%.1f tentacles=%d" % [alch.stunned, _tentacle_count()])
 	if _at(3.0):
 		arena.gold[1] = 6.0
@@ -3512,7 +3511,7 @@ func _ability_steps() -> void:
 		for u in arena.units.duplicate():
 			if is_instance_valid(u) and String(u.kind) == "shiesty":
 				var before: float = arena.gold[0]
-				u.take_damage(999.0, u.position)
+				arena.deal_damage(u, 999.0, u.position)
 				print("[ability] goblin killed -> p1_gold %.0f -> %.0f (refund), goblins=%d" % [
 					before, arena.gold[0], _goblin_count()])
 	if _at(18.0):
@@ -3592,13 +3591,13 @@ func _phalanx_steps() -> void:
 		var s: Node = ph_solo
 		var side := at + Vector2(t * 2.0, 0.0)
 		print("[phalanx] solo hp %.0f shield %.0f up=%s" % [s.hp, s.shield_hp, str(s.shield_up)])
-		s.take_damage(10.0, side)
+		arena.deal_damage(s, 10.0, side)
 		print("[phalanx] hit 10 with shield down -> hp %.0f shield %.0f up=%s (expect 60 / 60 / true)" % [s.hp, s.shield_hp, str(s.shield_up)])
-		s.take_damage(5.0, s.position)
+		arena.deal_damage(s, 5.0, s.position)
 		print("[phalanx] burn tick 5 -> hp %.0f shield %.0f (expect 55 / 60)" % [s.hp, s.shield_hp])
-		s.take_damage(25.0, side)
+		arena.deal_damage(s, 25.0, side)
 		print("[phalanx] hit 25 raised -> hp %.0f shield %.0f (expect 55 / 35)" % [s.hp, s.shield_hp])
-		s.take_damage(50.0, side)
+		arena.deal_damage(s, 50.0, side)
 		print("[phalanx] hit 50 raised -> hp %.0f shield %.0f up=%s (expect 40 / 0 / false)" % [s.hp, s.shield_hp, str(s.shield_up)])
 		ph_dummy = _lani_dummy("hero", at + Vector2(t * (0.42 + 0.45 + 0.6), 0.0))
 		ph_dummy.max_hp = 5000.0
@@ -3707,7 +3706,7 @@ func _wolves_steps() -> void:
 		wf_bites.clear()
 		for k in 2:
 			var w: Node = wf_wolves[k]
-			w.take_damage(9999.0, w.position)
+			arena.deal_damage(w, 9999.0, w.position)
 		print("[wolves] two wolves killed")
 	if _at(12.9):
 		print("[wolves] bites with two: %s" % str(wf_bites))
@@ -3867,10 +3866,10 @@ func _eggs_steps() -> void:
 				u.speed = 0.0
 	if _at(0.5):
 		print("[eggs] breaking egg C at age %.2f (expect 1)" % eg_eggs[2].age)
-		eg_eggs[2].take_damage(9999.0, eg_eggs[2].position)
+		arena.deal_damage(eg_eggs[2], 9999.0, eg_eggs[2].position)
 	if _at(15.3):
 		print("[eggs] breaking egg A at age %.2f of %.0f (expect 4)" % [eg_eggs[0].age, eg_eggs[0].lifetime])
-		eg_eggs[0].take_damage(9999.0, eg_eggs[0].position)
+		arena.deal_damage(eg_eggs[0], 9999.0, eg_eggs[0].position)
 	if _at(32.0):
 		print("[eggs] egg B ran out on its own: gone=%s (expect 8 more)" % str(not is_instance_valid(eg_eggs[1])))
 
@@ -4119,8 +4118,8 @@ func _pocket_steps() -> void:
 		var cases := [[0, Vector2i(3, 16)], [0, Vector2i(3, 12)], [0, Vector2i(5, 11)], [0, Vector2i(2, 9)], [0, Vector2i(1, 8)],
 			[0, Vector2i(7, 12)], [0, Vector2i(3, 7)], [0, Vector2i(2, 14)], [1, Vector2i(15, 20)]]
 		print("[pocket] before: %s" % str(cases.map(func(c): return arena.can_deploy(int(c[0]), "hero", arena.tile_center(float(c[1].x) + 0.5, float(c[1].y) + 0.5)))))
-		_side_tower(1, false).take_damage(99999.0, Vector2.ZERO)
-		_side_tower(0, true).take_damage(99999.0, Vector2.ZERO)
+		arena.deal_damage(_side_tower(1, false), 99999.0, Vector2.ZERO)
+		arena.deal_damage(_side_tower(0, true), 99999.0, Vector2.ZERO)
 		# troops just past the river: their presence cones run back across it,
 		# which must skip the water and keep the bridge decks
 		for col in [2.5, 9.5, 15.5]:
@@ -4172,7 +4171,7 @@ func _rewardui_steps() -> void:
 			get_tree().quit()
 		return
 	if _at(0.6):
-		arena._king_of(1).take_damage(99999.0, Vector2.ZERO)
+		arena.deal_damage(arena._king_of(1), 99999.0, Vector2.ZERO)
 	var rs: Node = arena.reward_screen
 	if rs == null or not is_instance_valid(rs):
 		return
@@ -4335,11 +4334,11 @@ func _antaggro_steps() -> void:
 	if _at(0.45):
 		_aa_report("idle enemies only (A in their path)")
 	if _at(0.5):
-		aa_ants[0].take_damage(999.0, aa_foes["B"].position, aa_foes["B"])
+		arena.deal_damage(aa_ants[0], 999.0, aa_foes["B"].position, aa_foes["B"])
 	if _at(0.7):
 		_aa_report("B killed an ant")
 	if _at(0.75):
-		aa_ants[2].take_damage(999.0, aa_foes["C"].position, aa_foes["C"])
+		arena.deal_damage(aa_ants[2], 999.0, aa_foes["C"].position, aa_foes["C"])
 	if _at(0.95):
 		_aa_report("C killed one too (each ant should take the closer)")
 	if _at(6.0):

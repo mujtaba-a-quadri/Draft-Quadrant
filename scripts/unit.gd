@@ -811,7 +811,7 @@ func _physics_process(delta: float) -> void:
 		poison_timer -= delta
 		if poison_timer <= 0.0:
 			poison_timer += POISON_PERIOD
-			arena.tick_damage(self, poison * POISON_MULT * (POISON_BUILDING if is_building() else 1.0))
+			arena.deal_damage(self, poison * POISON_MULT * (POISON_BUILDING if is_building() else 1.0), position, null, true)
 			if dead:
 				return
 	if drone_team >= 0:
@@ -822,7 +822,7 @@ func _physics_process(delta: float) -> void:
 			# take_damage tallies the bite (drone_biting) before any death, so
 			# the parasite that bursts out counts the killing bite too
 			drone_biting = true
-			arena.tick_damage(self, arena.DRONE_DPS)
+			arena.deal_damage(self, arena.DRONE_DPS, position, null, true)
 			drone_biting = false
 			if dead:
 				return
@@ -996,7 +996,7 @@ func _physics_process(delta: float) -> void:
 				burn_stack = maxf(0.0, burn_stack - tick_dmg)
 				burn_ticks += 1
 				burn_pulse = 1.0
-				arena.tick_damage(self, tick_dmg)
+				arena.deal_damage(self, tick_dmg, position, null, true)
 				if dead or burn_ticks >= burn_max_ticks or burn_stack <= 0.0:
 					clear_status()
 	elif status == Status.SLOW:
@@ -1235,7 +1235,7 @@ func _tick_charge(delta: float) -> void:
 			continue
 		lanced[id] = true
 		_mark_attack()
-		e.take_damage(_as_upgraded(float(charge_cfg["lance"])), position, self)
+		arena.deal_damage(e, _as_upgraded(float(charge_cfg["lance"])), position, self)
 
 
 ## Trying to swim is not swimming: whether it has got CHARGE_PROGRESS tiles on
@@ -1544,9 +1544,9 @@ func _attack() -> void:
 		arena.reserve_damage(get_instance_id(), target, hit_dmg)
 		arena.spawn_projectile(position, target.position, team, hit_dmg, splash, kind, get_instance_id())
 	else:
-		if target.has_method("take_damage"):
+		if arena.can_damage(target):
 			arena.reserve_damage(get_instance_id(), target, hit_dmg)
-			target.take_damage(hit_dmg, position, self)
+			arena.deal_damage(target, hit_dmg, position, self)
 			arena.release_reservation(get_instance_id())
 			if poison_hit > 0.0 and is_instance_valid(target) and target.has_method("add_poison"):
 				target.add_poison(poison_hit)
@@ -1631,7 +1631,7 @@ func _spray_pulse() -> void:
 			continue
 		if d > 0.3 and absf(spray_dir.angle_to(to)) > half + atan2(float(e.get_radius_t()), maxf(d, 0.1)):
 			continue
-		e.take_damage(dmg, position, self)
+		arena.deal_damage(e, dmg, position, self)
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_burn"):
 			e.apply_burn(_as_upgraded(float(spray_cfg.get("burn", 3.0))))
 
@@ -1651,7 +1651,7 @@ func _attack_punch() -> void:
 	punch_t = PUNCH_SHOW
 	var hit_at: Vector2 = target.position
 	var dir: Vector2 = target.position - position
-	target.take_damage(dmg, position, self)
+	arena.deal_damage(target, dmg, position, self)
 	if is_instance_valid(target) and not target.dead:
 		if target is DDUnit and not target.is_building():
 			target.apply_impulse(dir if dir.length() > 0.5 else Vector2(facing, 0.0),
@@ -2091,7 +2091,7 @@ func _tick_jump(delta: float) -> void:
 	if f >= 1.0:
 		if held:
 			var power: float = dmg * float(dodge_cfg.get("jump_mult", 2.0))
-			jump_victim.take_damage(power, position, self)
+			arena.deal_damage(jump_victim, power, position, self)
 			var burst := DDBurst.new()
 			burst.setup(arena, 0.7, arena.team_color(int(team)))
 			burst.position = position
@@ -2216,7 +2216,7 @@ func _cleave() -> void:
 				continue
 			if d > 0.01 and absf(angle_difference(mid, off.angle())) > half:
 				continue
-		e.take_damage(dmg, position, self)
+		arena.deal_damage(e, dmg, position, self)
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_impulse"):
 			e.apply_impulse(off.normalized() if d > 0.01 else dir, push, push_time)
 	arena.shake(1.2)
@@ -2261,7 +2261,7 @@ func _reap() -> void:
 				continue
 		var near_side: float = maxf(0.0, d - er - radius_t)
 		var hit: float = dmg * (float(scythe_cfg["inner_mult"]) if near_side < float(scythe_cfg["inner"]) else 1.0)
-		e.take_damage(hit, position, self)
+		arena.deal_damage(e, hit, position, self)
 	arena.shake(1.0)
 
 
@@ -2336,7 +2336,7 @@ func _slam() -> void:
 			var along: float = off.dot(leap_dir)
 			if along < -r or along > line_t + r or absf(off.cross(leap_dir)) > width + r:
 				continue
-		e.take_damage(power, position, self)
+		arena.deal_damage(e, power, position, self)
 		if is_instance_valid(e) and not e.dead and e.get("stunned") != null:
 			e.stunned = maxf(float(e.stunned), stun_s)
 	arena.shake(2.4)
@@ -2392,7 +2392,7 @@ func _staff_poke() -> void:
 			var along: float = off.dot(staff_dir)
 			if along < 0.0 or along > length + r or absf(off.cross(staff_dir)) > width + r:
 				continue
-		e.take_damage(dmg, position, self)
+		arena.deal_damage(e, dmg, position, self)
 		struck += 1
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_impulse"):
 			e.apply_impulse(staff_dir, float(staff_cfg["push"]), float(staff_cfg["push_time"]))
@@ -2420,7 +2420,7 @@ func _staff_sweep() -> void:
 				continue
 			if d > 0.01 and absf(angle_difference(mid, off.angle())) > half:
 				continue
-		e.take_damage(dmg, position, self)
+		arena.deal_damage(e, dmg, position, self)
 		struck += 1
 	rage_hits += struck
 	staff_anim = 2
@@ -2539,7 +2539,7 @@ func _dash_hit() -> void:
 	needle_t = NEEDLE_SHOW
 	var d: float = arena.tiles_between(position, victim.position)
 	if d <= maxf(float(needle_cfg["tip"]), _needle_stop(victim) + 0.1):
-		victim.take_damage(_as_upgraded(float(needle_cfg["dash_dmg"])), position, self)
+		arena.deal_damage(victim, _as_upgraded(float(needle_cfg["dash_dmg"])), position, self)
 		arena.shake(1.4)
 
 
@@ -2569,9 +2569,9 @@ func _needle_combo() -> void:
 		var plus: Vector2 = position + Vector2.from_angle(mid + off) * 100.0
 		var minus: Vector2 = position + Vector2.from_angle(mid - off) * 100.0
 		needle_from = mid + off if plus.distance_to(centre) <= minus.distance_to(centre) else mid - off
-	if target.has_method("take_damage"):
+	if arena.can_damage(target):
 		arena.reserve_damage(get_instance_id(), target, dmg)
-		target.take_damage(dmg, position, self)
+		arena.deal_damage(target, dmg, position, self)
 		arena.release_reservation(get_instance_id())
 	if step == 2:
 		apply_impulse(-dir, float(needle_cfg["recoil"]), float(needle_cfg["recoil_time"]))
@@ -2745,7 +2745,7 @@ func _tick_kick() -> bool:
 	kick_cd = float(kick_cfg["cooldown"])
 	atk_cd = maxf(atk_cd, interval * 0.5)
 	state = S.ATTACK
-	foe.take_damage(_as_upgraded(float(kick_cfg["dmg"])), position, self)
+	arena.deal_damage(foe, _as_upgraded(float(kick_cfg["dmg"])), position, self)
 	if is_instance_valid(foe) and not foe.dead:
 		foe.apply_impulse(dir, float(kick_cfg["push"]), 0.25)
 		# the impulse clears stuns, so the stun goes on after it
@@ -2837,8 +2837,8 @@ func _attack_fu() -> void:
 		# melee combo: quick jabs ending in a kick that re-opens throwing range
 		_mark_attack()
 		atk_cd = float(boom_cfg["melee_interval"])
-		if target.has_method("take_damage"):
-			target.take_damage(_as_upgraded(float(boom_cfg["melee_dmg"])), position)
+		if arena.can_damage(target):
+			arena.deal_damage(target, _as_upgraded(float(boom_cfg["melee_dmg"])), position)
 		combo_hits += 1
 		if combo_hits >= int(boom_cfg["combo_hits"]):
 			combo_hits = 0
@@ -2938,8 +2938,8 @@ func _curl() -> void:
 		var gap: float = arena.gap_between(position, e.position, radius_t, float(e.get_radius_t()))
 		if gap > tr:
 			continue
-		if e.has_method("take_damage"):
-			e.take_damage(burst, position, self)
+		if arena.can_damage(e):
+			arena.deal_damage(e, burst, position, self)
 		if e.has_method("apply_impulse"):
 			# never shove a unit out of thorn reach
 			var shove: float = minf(push, maxf(tr - gap - 0.1, 0.0))
@@ -2972,9 +2972,9 @@ func _attack_mantis() -> void:
 		atk_cd = float(devour_cfg["melee_interval"]) / faster
 		claw_t = CLAW_SHOW
 		var hit_dmg := _as_upgraded(float(devour_cfg["melee_dmg"]))
-		if target.has_method("take_damage"):
+		if arena.can_damage(target):
 			arena.reserve_damage(get_instance_id(), target, hit_dmg)
-			target.take_damage(hit_dmg, position, self)
+			arena.deal_damage(target, hit_dmg, position, self)
 			arena.release_reservation(get_instance_id())
 		return
 	atk_cd = interval / faster
@@ -3081,8 +3081,8 @@ func _kick() -> void:
 	if dir.length() < 0.01:
 		dir = Vector2(facing, 0.0)
 	dir = dir.normalized()
-	if target.has_method("take_damage"):
-		target.take_damage(_as_upgraded(float(boom_cfg["kick_dmg"])), position)
+	if arena.can_damage(target):
+		arena.deal_damage(target, _as_upgraded(float(boom_cfg["kick_dmg"])), position)
 	if target.has_method("apply_impulse"):
 		target.apply_impulse(dir, float(boom_cfg["kick_push"]), 0.25)
 	apply_impulse(-dir, float(boom_cfg["self_push"]), 0.28)
@@ -3110,12 +3110,12 @@ func _tick_fire_breath(delta: float) -> void:
 			# it burns once, through the back it is on
 			continue
 		if arena.tiles_between(at, e.position) <= DRAGON_FIRE_RADIUS + float(e.get_radius_t()):
-			e.take_damage(hit, at, self)
+			arena.deal_damage(e, hit, at, self)
 	for tw in arena.towers:
 		if not is_instance_valid(tw) or tw.dead or int(tw.team) == team:
 			continue
 		if arena.tiles_between(at, tw.position) <= DRAGON_FIRE_RADIUS + 0.7:
-			tw.take_damage(hit, at, self)
+			arena.deal_damage(tw, hit, at, self)
 
 
 ## The airborne dragon's fire: a burning patch on the ground with a column of
@@ -3241,7 +3241,7 @@ func _tick_drake(delta: float) -> void:
 			if target.get("flying") == true:
 				# a flyer: one claw in passing, and it stays in the air
 				arena.reserve_damage(get_instance_id(), target, dmg)
-				target.take_damage(dmg, position, self)
+				arena.deal_damage(target, dmg, position, self)
 				arena.release_reservation(get_instance_id())
 				_mark_attack()
 				drake_phase = DRAKE_FLY
@@ -3316,7 +3316,7 @@ func _drake_fire(t: Node) -> void:
 func _drake_land() -> void:
 	var hit := dmg * float(drake_cfg["land_mult"])
 	arena.reserve_damage(get_instance_id(), target, hit)
-	target.take_damage(hit, position, self)
+	arena.deal_damage(target, hit, position, self)
 	arena.release_reservation(get_instance_id())
 	flying = false
 	hits_air = bool(drake_cfg.get("ground_hits_air", false))
@@ -3637,9 +3637,9 @@ func _attack_spartan() -> void:
 	if close:
 		iv *= 0.5
 	atk_cd = iv
-	if target.has_method("take_damage"):
+	if arena.can_damage(target):
 		arena.reserve_damage(get_instance_id(), target, hit)
-		target.take_damage(hit, position, self)
+		arena.deal_damage(target, hit, position, self)
 		arena.release_reservation(get_instance_id())
 
 
@@ -3811,9 +3811,9 @@ func _tick_wolf(delta: float) -> void:
 			_mark_attack()
 			if absf(tgt.position.x - position.x) > 1.0:
 				facing = signf(tgt.position.x - position.x)
-			if tgt.has_method("take_damage"):
+			if arena.can_damage(tgt):
 				arena.reserve_damage(get_instance_id(), tgt, dmg)
-				tgt.take_damage(dmg, position, self)
+				arena.deal_damage(tgt, dmg, position, self)
 				arena.release_reservation(get_instance_id())
 			wolf_lunge = false
 			state = S.ATTACK
@@ -4039,18 +4039,31 @@ func _acquire() -> Node:
 
 
 func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
+	arena.deal_damage(self, amount, from, attacker)
+
+
+## Before Puissance and Armor (arena.deal_damage): a ferry that carries hands the
+## hit to its rider, and Food Chain applies a relic's tribe bonus for the
+## attacker. Returns the amount to scale, or -1 when the hit is done with here.
+func pre_damage(amount: float, from: Vector2, attacker: Node, dot: bool) -> float:
 	if dead or amount <= 0.0 or invincible:
-		return
+		return -1.0
 	if ferry != null and ferry.carrying():
 		# the rider takes it instead, scaled and shielded as the rider's own hit
-		ferry.pass_on(amount, from, attacker)
-		return
+		ferry.pass_on(amount, from, attacker, dot)
+		return -1.0
 	# Food Chain: a relic's tribe bonus for the attacker (1.0 almost always)
 	var tm: float = arena.tribe_mult(attacker, self)
 	if tm != 1.0:
 		amount *= tm
-	# the attacker's Puissance and this side's Armor (direct hits only)
-	var taken: float = arena.scale_hit(amount, team)
+	return amount
+
+
+## The hit after Puissance and Armor (arena.deal_damage; `dot` for burn, poison
+## and the drone). Returns the damage dealt.
+func apply_damage(taken: float, from: Vector2 = Vector2.ZERO, attacker: Node = null, dot: bool = false, _amount: float = 0.0) -> float:
+	if dead or invincible:
+		return 0.0
 	if curled and not curl_cfg.is_empty():
 		taken *= float(curl_cfg["damage_mult"])
 	if curled and not guard_cfg.is_empty():
@@ -4076,7 +4089,7 @@ func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 			if taken <= 0.0:
 				if attacker != null:
 					last_attacker = attacker
-				return
+				return 0.0
 	last_from = from
 	if attacker != null:
 		last_attacker = attacker
@@ -4100,9 +4113,9 @@ func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 		if src_node != null and src_node.has_method("get_radius_t"):
 			src_r = float(src_node.get_radius_t())
 		if arena.gap_between(position, src_pos, radius_t, src_r) <= float(curl_cfg["thorn_range"]):
-			if src_node != null and is_instance_valid(src_node) and src_node.has_method("take_damage"):
+			if arena.can_damage(src_node):
 				arena.damage_guard += 1
-				src_node.take_damage(float(curl_cfg["thorn_dmg"]), position, self)
+				arena.deal_damage(src_node, float(curl_cfg["thorn_dmg"]), position, self)
 				arena.damage_guard = maxi(0, arena.damage_guard - 1)
 	# it will not chase a flyer, but a melee one that dives on it gets the ball: the
 	# hit that started it is not repaid, the next one is
@@ -4123,6 +4136,7 @@ func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
 		_enter_phase2()
 	if hp <= 0.0:
 		_die()
+	return taken
 
 
 # ----------------------------------------------------- on a Nessie's back
@@ -4306,9 +4320,6 @@ func _burst_parasite() -> void:
 func hit_by_hero(amount: float, stun_seconds: float) -> void:
 	if dead:
 		return
-	hp -= amount
-	flash = 0.8
-	hurt_frames = 6
 	if kind == "dragon":
 		flying = false
 		speed = ground_speed
@@ -4317,8 +4328,10 @@ func hit_by_hero(amount: float, stun_seconds: float) -> void:
 		target = null
 		state = S.STUNNED
 		atk_cd = 1.0
-	if hp <= 0.0:
-		_die()
+	arena.deal_damage(self, amount, position)
+	if not dead:
+		flash = 0.8
+		hurt_frames = 6
 
 
 func _enter_phase2() -> void:

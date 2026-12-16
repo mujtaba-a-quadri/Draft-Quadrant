@@ -151,7 +151,7 @@ func _travel_out(delta: float) -> void:
 				hit[uid] = true
 				if dmg > 0.0:
 					var src: Node = owner_node if is_instance_valid(owner_node) else null
-					u.take_damage(dmg, position, src)
+					area.deal_damage(u, dmg, position, src)
 				_finish_out()
 				return
 	# a boomerang only strikes the thing it was aimed at on the way out
@@ -168,7 +168,7 @@ func _travel_out(delta: float) -> void:
 					var amount := dmg
 					if wet_mult > 0.0 and area.in_water(target_node):
 						amount *= wet_mult
-					target_node.take_damage(amount, position, src)
+					area.deal_damage(target_node, amount, position, src)
 				if stun > 0.0 and target_node.get("stunned") != null:
 					target_node.stunned = maxf(float(target_node.stunned), stun)
 				if burn > 0.0 and target_node.has_method("apply_burn"):
@@ -228,7 +228,7 @@ func _pierce_hits() -> void:
 			continue
 		if area.tiles_between(position, u.position) <= 0.6 + float(u.get_radius_t()):
 			hit[key] = true
-			u.take_damage(dmg, position, owner_node if is_instance_valid(owner_node) else null)
+			area.deal_damage(u, dmg, position, owner_node if is_instance_valid(owner_node) else null)
 			if burn > 0.0 and u.has_method("apply_burn"):
 				u.apply_burn(burn, burn_ticks)
 

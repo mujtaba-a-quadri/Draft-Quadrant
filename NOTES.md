@@ -994,14 +994,17 @@ route planning at the start; that is the thing to avoid, without falling back to
 
 * `arena.puissance[team]` / `arena.armor[team]`; `add_puissance` / `add_armor`. Reset with the arena
   every fight; `_apply_run` seeds side 0 from `Run.puissance` / `Run.armor` (the relic hook, 0 today).
-* **One chokepoint**: every `take_damage` that lowers hp (unit, tower, Shiesty, tentacle, spider, kraken,
-  kraken arm) runs `arena.scale_hit(amount, own team)`: `amount + puissance[other side] - armor[own side]`,
-  floor 1. A direct hit always comes from the other side, so no attacker or team needs plumbing through
-  projectiles, splashes or spells. In `unit.take_damage` it applies before curl and shield.
-* **Damage over time** goes through `arena.tick_damage(body, amount)` (burn, poison, drone ticks in unit,
-  tower, Shiesty, spider, kraken, kraken arm), which sets `dot_hit`; `scale_hit` consumes the flag on the
-  first hit that reads it, so a death blast set off by a tick (snowman) still scales. A new DoT must use
-  `tick_damage`, or it will be scaled.
+* **One chokepoint**: every hit goes through `arena.deal_damage(target, amount, from, attacker, dot)`.
+  It calls the target's `pre_damage` if it has one (a unit: the ferry hand-off and Food Chain), then
+  `arena.scale_hit(amount, own team, dot)`: `amount + puissance[other side] - armor[own side]`, floor 1,
+  then the target's `apply_damage(taken, from, attacker, dot, amount)` (unit, tower, Shiesty, tentacle,
+  spider, kraken, kraken arm), which keeps its own guards and reactions. `take_damage` on each is a thin
+  wrapper onto `deal_damage`. A direct hit always comes from the other side, so no attacker or team needs
+  plumbing through projectiles, splashes or spells. In a unit the scaling applies before curl and shield.
+* **Damage over time** is a hit with `dot = true`, which `scale_hit` passes untouched; burn, poison and
+  drone ticks use `arena.tick_damage(body, amount)`, which sets it. It is data on that one hit, so a death
+  blast set off by a tick (snowman) is a new hit and still scales. A new DoT must use `tick_damage` (or
+  pass `dot = true`), or it will be scaled.
 * **At zero it is a no-op bit for bit** (`scale_hit` returns the amount untouched): botsim seed 3 was
   byte-identical with `scale_hit` bypassed. `bot._dps_of` adds its side's Puissance per hit.
 * Debug: Tab view, P / O (+Shift for player 2). Badge: `DDArt.scaling_badges` over the commander.
@@ -1050,7 +1053,7 @@ route planning at the start; that is the thing to avoid, without falling back to
     `death_aoe`, with the same reach rule: centre within radius + half the victim's radius): every enemy
     in `enemy_units` with a `stunned` field (Shiesty too) is stunned, no damage, a yellow `DDBurst`.
     One body of the card gets it.
-  * **Food Chain**: `arena.tribe_mult(attacker, victim)` in `unit.take_damage`, before `scale_hit`. Only
+  * **Food Chain**: `arena.tribe_mult(attacker, victim)` in `unit.pre_damage`, before `scale_hit`. Only
     a `DDUnit` attacker on a `DDUnit` victim; burn, poison and the drone come with no attacker and are
     not raised. "Animal" is Beast, Reptile, Bug, Aquatic (not Dragon or Divine): my call.
   * **Sacrificial Altar**: `arena.unit_died(u)` from `unit._die`, any unit either side; a trap's removal
@@ -1179,7 +1182,7 @@ route planning at the start; that is the thing to avoid, without falling back to
 * **A rider's `radius_t` is the shell's while it rides** (if larger), so every
   range it measures starts at the shell's edge. `own_radius` is what it is
   drawn with and gets back.
-* **Damage has one door**: the top of her `take_damage` calls `ferry.pass_on`,
+* **Damage has one door**: her `pre_damage` (from `arena.deal_damage`) calls `ferry.pass_on`,
   before Food Chain, Puissance / Armor and shields, which are then the rider's.
   Anything looping over `arena.units` (not the enemy lists) to deal damage or
   move bodies must skip `riding`, or the rider gets it twice (dragon fire and

@@ -16,7 +16,7 @@ extends Control
 
 const ARENA_SCENE := "res://scenes/arena.tscn"
 const MAP_SCENE := "res://scenes/run_map.tscn"
-const SKIP_FLAGS := ["--match", "--run", "--botsim=", "--scenario=", "--shots=", "--demo"]
+const SKIP_FLAGS := ["--match", "--run", "--botsim=", "--botsim3=", "--botsim3v2=", "--scenario=", "--shots=", "--demo"]
 
 ## Graph paper: a minor line every CELL px, a major one every MAJOR cells.
 const CELL := 25.0

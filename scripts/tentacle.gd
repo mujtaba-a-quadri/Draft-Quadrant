@@ -81,7 +81,7 @@ func _physics_process(delta: float) -> void:
 	if squeeze_cd <= 0.0:
 		squeeze_cd += interval
 		squeeze = 1.0
-		ensnared.take_damage(dmg, position)
+		arena.deal_damage(ensnared, dmg, position)
 		if not is_instance_valid(ensnared) or ensnared.dead:
 			_release()
 			return
@@ -90,14 +90,19 @@ func _physics_process(delta: float) -> void:
 		back_layer.queue_redraw()
 
 
-func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
-	if dead or amount <= 0.0:
-		return
-	hp -= arena.scale_hit(amount, team)
+func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
+	arena.deal_damage(self, amount, from, attacker)
+
+
+func apply_damage(taken: float, _from: Vector2 = Vector2.ZERO, _attacker: Node = null, _dot: bool = false, _amount: float = 0.0) -> float:
+	if dead or taken <= 0.0:
+		return 0.0
+	hp -= taken
 	if hp <= 0.0:
 		arena.banner_flash("The tentacle is cut apart!")
 		_release()
 	queue_redraw()
+	return taken
 
 
 func _release() -> void:

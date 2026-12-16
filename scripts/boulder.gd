@@ -51,7 +51,7 @@ func _physics_process(delta: float) -> void:
 			var push: Vector2 = u.position - position
 			if push.length() < 0.01:
 				push = dir
-			u.take_damage(dmg, position)
+			area.deal_damage(u, dmg, position)
 			if u.has_method("apply_impulse"):
 				u.apply_impulse(push.normalized(), 2.0, 0.3)
 			if u.get("stunned") != null:

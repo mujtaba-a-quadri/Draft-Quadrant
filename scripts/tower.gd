@@ -108,7 +108,7 @@ func _physics_process(delta: float) -> void:
 		poison_timer -= delta
 		if poison_timer <= 0.0:
 			poison_timer += DDUnit.POISON_PERIOD
-			area.tick_damage(self, poison * DDUnit.POISON_MULT * DDUnit.POISON_BUILDING)
+			area.deal_damage(self, poison * DDUnit.POISON_MULT * DDUnit.POISON_BUILDING, position, null, true)
 			if dead:
 				return
 	# burn: towers take 20 % of the stack per tick instead of a troop's 40 %
@@ -127,7 +127,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				burn_stack = maxf(0.0, burn_stack - tick_dmg)
 				burn_timer = 1.0
-				area.tick_damage(self, tick_dmg)
+				area.deal_damage(self, tick_dmg, position, null, true)
 				# the last tick still lands, as on a troop; then the fire is out
 				if burn_ticks >= burn_max_ticks:
 					burn_stack = 0.0
@@ -229,11 +229,14 @@ func apply_burn(amount: float, max_ticks: int = 4) -> void:
 		burn_timer = 1.0
 
 
-func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
-	if dead or amount <= 0.0:
-		return
-	# the attacker's Puissance and this side's Armor (direct hits only)
-	hp -= area.scale_hit(amount, int(team))
+func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
+	area.deal_damage(self, amount, from, attacker)
+
+
+func apply_damage(taken: float, _from: Vector2 = Vector2.ZERO, _attacker: Node = null, _dot: bool = false, _amount: float = 0.0) -> float:
+	if dead or taken <= 0.0:
+		return 0.0
+	hp -= taken
 	flash = 0.5
 	if hp <= 0.0:
 		hp = 0.0
@@ -241,6 +244,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 		area.roster_ver += 1
 		area.on_tower_destroyed(self)
 		queue_redraw()
+	return taken
 
 
 func _draw() -> void:

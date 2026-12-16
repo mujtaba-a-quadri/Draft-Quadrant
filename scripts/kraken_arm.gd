@@ -284,7 +284,7 @@ func _slam() -> void:
 		var x: float = rel.dot(aim)
 		var y: float = rel.dot(side)
 		if x >= -back - r and x <= length + r and absf(y) <= length + r:
-			e.take_damage(dmg, impact)
+			arena.deal_damage(e, dmg, impact)
 	wave_at = impact
 	wave_dir = aim
 	wave_t = float(cfg["wave_time"])
@@ -298,7 +298,7 @@ func _spin() -> void:
 		if not is_instance_valid(e) or e.dead:
 			continue
 		if arena.tiles_between(position, e.position) <= radius + float(e.get_radius_t()) * 0.5:
-			e.take_damage(float(cfg["spin_dmg"]), position)
+			arena.deal_damage(e, float(cfg["spin_dmg"]), position)
 	arena.shake(2.0)
 	_set_state(A.SPIN)
 
@@ -428,7 +428,7 @@ func _tick_burn(delta: float) -> void:
 	else:
 		burn_stack = maxf(0.0, burn_stack - tick_dmg)
 		burn_timer = 1.0
-		arena.tick_damage(self, tick_dmg)
+		arena.deal_damage(self, tick_dmg, position, null, true)
 		# the last tick still lands, as on a troop; then the fire is out
 		if burn_ticks >= burn_max_ticks:
 			burn_stack = 0.0
@@ -446,10 +446,14 @@ func apply_burn(amount: float, max_ticks: int = 4) -> void:
 		burn_timer = 1.0
 
 
-func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
-	if dead or amount <= 0.0:
-		return
-	hp -= arena.scale_hit(amount, team)
+func take_damage(amount: float, from: Vector2, attacker: Node = null) -> void:
+	arena.deal_damage(self, amount, from, attacker)
+
+
+func apply_damage(taken: float, _from: Vector2 = Vector2.ZERO, _attacker: Node = null, _dot: bool = false, amount: float = 0.0) -> float:
+	if dead or taken <= 0.0:
+		return 0.0
+	hp -= taken
 	flash = 0.5
 	if arena.show_damage():
 		arena.spawn_damage_text(position + Vector2(0.0, -float(arena.TILE) * 1.6), amount,
@@ -457,6 +461,7 @@ func take_damage(amount: float, _from: Vector2, _attacker: Node = null) -> void:
 	if hp <= 0.0:
 		sink()
 		boss.on_arm_down(self)
+	return taken
 
 
 ## Killed: it pulls back into the ground and only the horn is left showing.

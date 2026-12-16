@@ -28,6 +28,8 @@ Bot A/B harness (headless, one match per run, byte-identical for a given seed):
 ```
 godot --headless --path . --fixed-fps 60 -- --botsim=<seed>       # v2 vs v1, sides alternate by seed parity
 godot --headless --path . --fixed-fps 60 -- --botsim=<100+seed>   # control: v1 vs v1
+godot --headless --path . --fixed-fps 60 -- --botsim3=<seed>      # v3 vs v1 (v3 takes team seed % 2)
+godot --headless --path . --fixed-fps 60 -- --botsim3v2=<seed>    # v3 vs v2
 ```
 
 Each run prints one `BOTSIM result seed=... v2=... winner=... hp0=... hp1=...` line. Compare those lines before and after every bot or balance change; do not judge by feel.
@@ -58,13 +60,13 @@ Live evals run through the `addons/godot_ai` editor plugin (enabled in `project.
 
 **Determinism is load-bearing.** Combat runs in `_physics_process` on fixed ticks with no randomness; only cosmetics (confetti, sound pick) roll dice. Decks are shuffled from a seed. Anything that adds randomness to combat, or reads wall-clock time, breaks the A/B harness and the byte-identical refactor check.
 
-**Bot.** `bot.gd` (v1, flat utility scorer) is kept deliberately as the baseline. `bot2.gd` (v2) runs perception → state (DEFEND / COUNTER / ATTACK / HOLD) → scored (card × anchor) play → softmax pick → 0.55 s telegraph. Card roles are derived from card data by `bot_matrix.gd` (`roles_of()`), and only `bot_matrix.ANSWER` is hand-tuned. `bot_sim.gd` (`DDBotSim`) is the headless harness and is wired in `arena.gd` via `--botsim=`.
+**Bot.** `bot.gd` (v1, flat utility scorer) is kept deliberately as the baseline. `bot2.gd` (v2) runs perception → state (DEFEND / COUNTER / ATTACK / HOLD) → scored (card × anchor) play → softmax pick → 0.55 s telegraph. Card roles are derived from card data by `bot_matrix.gd` (`roles_of()`), and only `bot_matrix.ANSWER` is hand-tuned. `bot3.gd` (v3, extends v2) adapts to gold standing (defend / attack / as v2) and is the in-game opponent (side 1 in `arena._setup_bots`). `bot_sim.gd` (`DDBotSim`) is the headless harness and is wired in `arena.gd` via `--botsim=`.
 
 **Hero abilities.** Four commanders, one per side per match, from `arena.ABILITIES`: `shiesty` (`shiesty.gd`), and three aimed ones (`AIMED_ABILITIES`: the button arms `ability_aim`, a click on a unit calls `use_ability_on`): `tentacle` (`tentacle.gd`, an enemy troop), `flame` (Flammenmeister: regen on a friend or a 30-burn firebolt, towers included) and `drone` (Man-Mantis: `unit.infect_drone`, a parasite token `parasite1-4` bursts out on death, sized by `arena.parasite_for`). Each player gets one per match, and neither draws a card unless the player has the draw (`arena.ability_draws`, meant to come from a relic), and then only when the payload lands. The bot's trigger for them is the known weak spot in `NOTES.md` §3.
 
 **Water.** `terrain.gd` (no class_name, `arena.terrain`) gives each half its water from its commander: the jelly (`tentacle`) floods its half (island, piers, and a bridge from each fallen side tower to the commander), every other commander gets a stone channel beside each side tower. Ground troops wade the flood slowed (which puts out a burn) and never walk into the river; `swims` troops path through the water only. `--terrain=plain` is the old board and keeps bot-sim lines byte-identical to before. `NOTES.md` §15.
 
-**Per-fight scaling.** `arena.puissance` / `arena.armor` (Strength / Dexterity): every direct hit passes `arena.scale_hit` inside the victim's `take_damage`; damage over time must go through `arena.tick_damage` so it is left alone. `NOTES.md` §13.
+**Per-fight scaling.** `arena.puissance` / `arena.armor` (Strength / Dexterity): every hit goes through `arena.deal_damage(target, amount, from, attacker, dot)` (the target's `pre_damage` hook, then `arena.scale_hit`, then its `apply_damage`; `take_damage` is a thin wrapper onto it). Damage over time passes `dot = true` (`arena.tick_damage` does this) so Puissance and Armor leave it alone. `NOTES.md` §13.
 
 **Relics and Dominion cards.** `relic_db.gd` (no class_name) defines relics; `Run.relics` carries them, `arena.relics` runs them (`_relics_card_played` from `deploy`, `_tick_relics` on `fight_t`). Dominion cards are spells with a `dominion` flag that raise Puissance / Armor for the fight. Fuel for the Fire lives in `Run` and `reward_screen.gd`. `NOTES.md` §14.
 
