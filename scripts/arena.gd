@@ -885,6 +885,7 @@ var reservations := {}
 
 
 func _ready() -> void:
+	sim = DDMatchSim.new(self)
 	# a pause survives reload_current_scene (R, or a run moving on): never start paused
 	get_tree().paused = false
 	for t in 2:
@@ -926,8 +927,53 @@ func _ready() -> void:
 	# the static colours outlive a scene reload: make them this arena's
 	DDCardFace.trim = card_trim
 	DDCardFace.line = card_line
-	# two different commanders out of the pool; --ability= fixes yours (the enemy
-	# still gets a random other one)
+	_colors_forced = colors_forced
+	# the match starts from one config (DDMatchSim): a replay's, the bot sim's,
+	# or this launch's own (the run, the flags, random commanders)
+	var rep: Dictionary = DDMatchSim.take_pending()
+	if rep.is_empty():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--replay="):
+				rep = DDMatchSim.read_replay(a.substr(9))
+	var cfg: Dictionary = rep.get("config", {})
+	if cfg.is_empty():
+		cfg = DDBotSim.config_from_args()
+	if cfg.is_empty():
+		cfg = _launch_config(forced)
+	_start_match(cfg)
+	if rep.has("commands"):
+		sim.play(rep)
+		banner_flash("Replay")
+	_apply_sim_flags()
+	queue_redraw()
+
+
+## --speed=<x> (0.25 .. 64) or --speed=max, and --norender (draw nothing). The
+## bot sim runs flat out and undrawn unless --render asks to watch it (the
+## same result line either way, about six times sooner).
+func _apply_sim_flags() -> void:
+	sim.set_speed(1.0)
+	if match_config.has("botsim") and not OS.get_cmdline_user_args().has("--render"):
+		sim.set_speed(0.0)
+		sim.set_render(false)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--speed="):
+			var v := String(a.substr(8))
+			sim.set_speed(0.0 if v == "max" else maxf(0.25, float(v)))
+		elif a == "--norender":
+			sim.set_render(false)
+
+
+func _exit_tree() -> void:
+	# the next scene (the title, the map, the next fight) runs at normal speed
+	DDMatchSim.reset_engine()
+
+
+## This launch's match as a config (DDMatchSim): two different commanders out
+## of the pool (--ability= fixes yours, the enemy still gets a random other
+## one), or the run's fight, plus the flags. The deck seed is picked here, so
+## the match can be replayed.
+func _launch_config(forced: String) -> Dictionary:
 	if forced == "goblin":
 		forced = "shiesty"
 	elif forced == "flammenmeister":
@@ -941,48 +987,78 @@ func _ready() -> void:
 	rest.erase(mine)
 	ability = [mine, String(rest[arng.randi() % rest.size()])]
 	var in_run := _apply_run()
-	# after the run, which brings its own commanders
-	if not colors_forced:
-		_apply_color_settings()
 	for rid in forced_relics:
 		if not (relics[0] as Array).has(rid):
 			relics[0].append(rid)
-	_pick_bridges(in_run)
-	_build_board_state()
+	var cfg := DDMatchSim.base_config()
+	cfg["decks"] = [(deck_lists[0] as Array).duplicate(), (deck_lists[1] as Array).duplicate()]
+	cfg["upgrades"] = [(deck_upgrades[0] as Array).duplicate(), (deck_upgrades[1] as Array).duplicate()]
+	cfg["commanders"] = (ability as Array).duplicate()
+	cfg["deck_seed"] = Run.deck_seed() if in_run else int(arng.randi() & 0x3fffffff)
+	cfg["bots"] = ["v1" if bool(bot_players[0]) else "", "v3" if bool(bot_players[1]) else ""]
+	cfg["bridges"] = 3 if _wants_three_bridges(in_run) else 2
+	cfg["terrain"] = "plain" if OS.get_cmdline_user_args().has("--terrain=plain") else ""
+	cfg["relics"] = [(relics[0] as Array).duplicate(), (relics[1] as Array).duplicate()]
+	cfg["puissance"] = [float(puissance[0]), float(puissance[1])]
+	cfg["armor"] = [float(armor[0]), float(armor[1])]
+	cfg["run_fight"] = in_run
 	if in_run:
 		# the run's commander comes in as wounded as it left the last fight, the
 		# side towers as the run healed them since (Run.report); the enemy is fresh
-		var king := _king_of(0)
-		if king != null:
-			king.hp = minf(float(king.max_hp), float(Run.commander_hp))
-		for i in mini(my_side_towers.size(), (Run.side_hp as Array).size()):
-			var tw: Node = my_side_towers[i]
-			if float(Run.side_hp[i]) >= 0.0:
-				tw.hp = clampf(float(Run.side_hp[i]), 1.0, float(tw.max_hp))
+		cfg["king_hp"] = float(Run.commander_hp)
+		cfg["side_hp"] = (Run.side_hp as Array).duplicate()
+		# the clock: run fights get longer by SINGLE_STEP per regular fight before
+		# this one (an elite resets it to its own as it starts)
+		cfg["single"] = SINGLE_TIME + SINGLE_STEP * float(Run.battles_before(Run.floor_index))
+		cfg["elite"] = String(Run.encounter().get("elite", ""))
+	return cfg
+
+
+## Set the match up from a config (DDMatchSim.base_config for the fields) and
+## hand it to the clock, which keeps it for the replay.
+func _start_match(cfg: Dictionary) -> void:
+	match_config = cfg.duplicate(true)
+	deck_lists = [(cfg["decks"][0] as Array).duplicate(), (cfg["decks"][1] as Array).duplicate()]
+	deck_upgrades = [(cfg["upgrades"][0] as Array).duplicate(), (cfg["upgrades"][1] as Array).duplicate()]
+	ability = [String(cfg["commanders"][0]), String(cfg["commanders"][1])]
+	relics = [(cfg["relics"][0] as Array).duplicate(), (cfg["relics"][1] as Array).duplicate()]
+	puissance = [float(cfg["puissance"][0]), float(cfg["puissance"][1])]
+	armor = [float(cfg["armor"][0]), float(cfg["armor"][1])]
+	run_fight = bool(cfg["run_fight"])
+	bot_kinds = [String(cfg["bots"][0]), String(cfg["bots"][1])]
+	bot_seeds = [int(cfg["bot_seeds"][0]), int(cfg["bot_seeds"][1])]
+	bot_players = [bot_kinds[0] != "", bot_kinds[1] != ""]
+	terrain_plain = String(cfg["terrain"]) == "plain"
+	bridges = THREE_BRIDGES if int(cfg["bridges"]) == 3 else TWO_BRIDGES
+	# after the commanders (a side may take its commander's colour)
+	if not _colors_forced and not bool(cfg.get("stock_colors", false)):
+		_apply_color_settings()
+	_build_board_state()
+	var king := _king_of(0)
+	if king != null and float(cfg["king_hp"]) >= 0.0:
+		king.hp = minf(float(king.max_hp), float(cfg["king_hp"]))
+	var side_hp: Array = cfg["side_hp"]
+	for i in mini(my_side_towers.size(), side_hp.size()):
+		if float(side_hp[i]) >= 0.0:
+			my_side_towers[i].hp = clampf(float(side_hp[i]), 1.0, float(my_side_towers[i].max_hp))
 	_apply_relics_start()
 	_build_control_layer()
 	_build_preview()
-	_build_decks(Run.deck_seed() if in_run else -1)
+	_build_decks(int(cfg["deck_seed"]))
 	_build_sfx()
 	_build_hud()
 	_build_shelf()
 	_setup_bots()
-	# the clock: run fights get longer by SINGLE_STEP per regular fight before
-	# this one (an elite resets it to its own as it starts)
-	var single := SINGLE_TIME
-	if in_run:
-		single += SINGLE_STEP * float(Run.battles_before(Run.floor_index))
-	setup_clock(single)
+	setup_clock(float(cfg["single"]))
+	sim.begin(match_config)
 	_dev_hook()
-	if in_run:
-		var elite := String(Run.encounter().get("elite", ""))
-		if elite == "spider":
-			start_spider_encounter.call_deferred()
-		elif elite == "kraken":
-			start_kraken_encounter.call_deferred()
-		else:
-			banner_flash("Floor %d of %d  —  %s" % [Run.floor_index + 1, Run.FLOORS, String(Run.encounter()["name"])])
-	queue_redraw()
+	var elite := String(cfg["elite"])
+	if elite == "spider":
+		start_spider_encounter.call_deferred()
+	elif elite == "kraken":
+		start_kraken_encounter.call_deferred()
+	elif run_fight and Run.active and not Run.encounter().is_empty():
+		banner_flash("Floor %d of %d  —  %s" % [Run.floor_index + 1, Run.FLOORS, String(Run.encounter()["name"])])
 
 
 ## The run layer (scripts/run_state.gd, autoload "Run"). Pressing play starts a
@@ -1030,7 +1106,7 @@ func _apply_run() -> bool:
 
 ## Three bridges for a plain match; two for runs, the bot sim and the scenarios
 ## (which are laid out around them). `--bridges=2|3` overrides.
-func _pick_bridges(in_run: bool) -> void:
+func _wants_three_bridges(in_run: bool) -> bool:
 	var three := not in_run
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--botsim") or a.begins_with("--scenario=") or a.begins_with("--shots=") or a == "--demo":
@@ -1040,7 +1116,7 @@ func _pick_bridges(in_run: bool) -> void:
 			three = true
 		elif a == "--bridges=2":
 			three = false
-	bridges = THREE_BRIDGES if three else TWO_BRIDGES
+	return three
 
 
 ## From the result screen: the next fight after a win, a fresh run once this one
@@ -1064,6 +1140,7 @@ func continue_run() -> void:
 ## Every way a match ends comes through here once (the commander falling, the
 ## clock), so the run hears about it.
 func _match_ended() -> void:
+	sim.finish()
 	if not Run.active:
 		return
 	var king := _king_of(0)
@@ -1143,18 +1220,29 @@ func _setup_bots() -> void:
 	for p in 2:
 		if not bool(bot_players[p]):
 			continue
-		# Player 1 (opponent) uses v3 bot; player 0 uses v1 (for --bots=both testing)
-		var b: Node = null
-		if p == 1:
-			b = DDBot3.new()
-		else:
-			b = DDBot.new()
-		b.setup(self, p, 9001 + p * 7)
+		# the config's bot; the opponent is v3 and your side (--bots=both) v1
+		# when it names none (a bot toggled on mid-match)
+		var kind := String(bot_kinds[p])
+		if kind == "":
+			kind = "v3" if p == 1 else "v1"
+		var b: Node = make_bot(kind)
+		b.setup(self, p, int(bot_seeds[p]))
 		add_child(b)
 		bots[p] = b
 
 
+## A bot of one of the three versions: "v1" (DDBot), "v2" (DDBot2), "v3" (DDBot3).
+static func make_bot(kind: String) -> Node:
+	match kind:
+		"v2":
+			return DDBot2.new()
+		"v3":
+			return DDBot3.new()
+	return DDBot.new()
+
+
 func toggle_bot(p: int) -> void:
+	sim.taint("bot toggled")
 	bot_players[p] = not bool(bot_players[p])
 	if bots[p] == null and bool(bot_players[p]):
 		_setup_bots()
@@ -1198,27 +1286,13 @@ func team_ink(team: int) -> Color:
 
 
 func _dev_hook() -> void:
+	if match_config.has("botsim"):
+		var watch := DDBotSim.new()
+		watch.setup(self, String(match_config["botsim"]["mode"]), int(match_config["botsim"]["seed"]))
+		watch.name = "BotSim"
+		add_child(watch)
+		return
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--botsim="):
-			var sim := DDBotSim.new()
-			sim.setup(self, int(a.substr(9)))
-			sim.name = "BotSim"
-			add_child(sim)
-			return
-		if a.begins_with("--botsim3="):
-			var sim := DDBotSim.new()
-			sim.setup(self, int(a.substr(10)))
-			sim.mode = "v3"
-			sim.name = "BotSim3"
-			add_child(sim)
-			return
-		if a.begins_with("--botsim3v2="):
-			var sim := DDBotSim.new()
-			sim.setup(self, int(a.substr(12)))
-			sim.mode = "v3v2"
-			sim.name = "BotSim3v2"
-			add_child(sim)
-			return
 		if a.begins_with("--shots=") or a == "--demo" or a.begins_with("--scenario="):
 			var dev: Node = load("res://scripts/dev_capture.gd").new()
 			dev.arena = self
@@ -1398,7 +1472,8 @@ func _build_volume() -> void:
 	volume_slider.value = DDSfx.get_volume()
 	volume_slider.focus_mode = Control.FOCUS_NONE
 	volume_slider.position = Vector2(92.0, 14.0)
-	volume_slider.size = Vector2(170.0, 20.0)
+	# ends short of the board's left edge, where the debug line starts
+	volume_slider.size = Vector2(126.0, 20.0)
 	volume_slider.value_changed.connect(DDSfx.set_volume)
 	add_child(volume_slider)
 
@@ -1603,7 +1678,8 @@ func aim_lock(world: Vector2) -> Node:
 		return null
 	if int(e.get("team")) == selection_owner():
 		return null
-	if e.get("untargetable") == true:
+	# a cloaked Bugssassin can still be picked out by a Firebolt
+	if e.get("untargetable") == true and e.get("cloaked") != true:
 		return null
 	return e
 
@@ -1636,7 +1712,7 @@ var card_lock := {}
 func lock_left(id: int) -> float:
 	if not card_lock.has(id):
 		return 0.0
-	var left := float(int(card_lock[id]) - Engine.get_physics_frames()) / float(Engine.physics_ticks_per_second)
+	var left := float(int(card_lock[id]) - sim_frame) / float(DDMatchSim.TICKS_PER_SECOND)
 	if left <= 0.0:
 		card_lock.erase(id)
 		return 0.0
@@ -1649,13 +1725,13 @@ func card_locked(player: int, index: int) -> bool:
 
 func _lock_card(id: int, seconds: float) -> void:
 	if seconds > 0.0:
-		card_lock[id] = Engine.get_physics_frames() + int(ceilf(seconds * float(Engine.physics_ticks_per_second)))
+		card_lock[id] = sim_frame + int(ceilf(seconds * float(DDMatchSim.TICKS_PER_SECOND)))
 
 
 ## Every placement lands here: the board click, the dragged release and a queued
 ## placement all go through the same affordability rules.
 func try_deploy_at(world: Vector2) -> void:
-	if match_over or selection_kind() == "":
+	if match_over or selection_kind() == "" or sim.replaying:
 		return
 	if not board_rect().has_point(world):
 		return
@@ -1683,6 +1759,7 @@ func try_deploy_at(world: Vector2) -> void:
 			at = open
 	var missing: float = float(DDCard.cost(kind)) - float(gold[selected_player])
 	if missing <= 0.0:
+		sim.record({"t": "deploy", "p": selected_player, "i": selected_index, "x": at.x, "y": at.y})
 		deploy(selected_player, selected_index, at)
 	elif missing < 1.0:
 		# less than a coin away: hold the placement and play it on arrival
@@ -1714,6 +1791,11 @@ func staged_index(player: int) -> int:
 ## Fire the queued placement once it is paid for. Picking another card, losing
 ## the selection or the card moving in the hand all cancel it.
 func _tick_staged() -> void:
+	if sim.replaying:
+		var c: Dictionary = sim.take_staged()
+		if not c.is_empty():
+			deploy(int(c["p"]), int(c["i"]), Vector2(float(c["x"]), float(c["y"])))
+		return
 	var p := int(staged["player"])
 	if p < 0:
 		return
@@ -1729,6 +1811,7 @@ func _tick_staged() -> void:
 		return
 	var at: Vector2 = staged["at"]
 	clear_staged()
+	sim.record({"t": "staged", "p": p, "i": i, "x": at.x, "y": at.y})
 	deploy(p, i, at)
 
 
@@ -1887,7 +1970,7 @@ func _finish_on_towers() -> void:
 		banner_text = "TIME  —  THE BOSS HOLDS: KILL IT BEFORE SUDDEN DEATH RUNS OUT"
 		_match_ended()
 		return
-	if Run.active:
+	if run_fight:
 		# a run fight has to be won, not waited out: on the clock you win only if
 		# you have taken more towers than you have lost. Level is a loss, and
 		# tower HP never decides it.
@@ -1931,7 +2014,14 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _physics_process(delta: float) -> void:
+## The match's clock (scripts/match_sim.gd) runs every tick, this one's
+## sim_tick below first.
+func _physics_process(_delta: float) -> void:
+	if sim != null:
+		sim.step()
+
+
+func sim_tick(delta: float) -> void:
 	if match_over:
 		return
 	_tick_clock(delta)
@@ -2172,7 +2262,8 @@ func separate_units() -> void:
 		var fl := 1
 		if u.get("stationary") == true:
 			fl |= 2
-		if u.get("frog_leaping") == true or u.get("swallowed") == true or u.get("riding") == true:
+		if u.get("frog_leaping") == true or u.get("swallowed") == true or u.get("riding") == true \
+				or u.get("tumbling") == true:
 			fl |= 4
 		if bool(u.get("flying")):
 			fl |= 8
@@ -2384,9 +2475,8 @@ var _elite_terrain := false
 ## Each half's style from its commander: the jelly floods its half. Plain all
 ## over with `--terrain=plain` (the old board, for A/B runs).
 func _terrain_styles() -> Array:
-	for a in OS.get_cmdline_user_args():
-		if a == "--terrain=plain":
-			return [TERRAIN.PLAIN, TERRAIN.PLAIN]
+	if terrain_plain:
+		return [TERRAIN.PLAIN, TERRAIN.PLAIN]
 	var out: Array = []
 	for team in 2:
 		out.append(TERRAIN.FLOOD if String(ability[team]) == "tentacle" else TERRAIN.CHANNEL)
@@ -2513,11 +2603,24 @@ func gap_between(a: Vector2, b: Vector2, ra: float, rb: float) -> float:
 ## (un)targetable. Callers only read the list (iterate or duplicate it); never
 ## change it in place, since the next caller gets the same array.
 var roster_ver := 0
+## The match clock and its tick count (DDMatchSim). Gameplay counts ticks with
+## sim_frame, never Engine.get_physics_frames().
+var sim: DDMatchSim = null
+var sim_frame := 0
+## The config this match started from (DDMatchSim.base_config), and what it
+## set: which bot plays each side and its seed, the old board (--terrain=plain),
+## and the run's rules for the clock (a run fight has to be won).
+var match_config: Dictionary = {}
+var bot_kinds := ["", "v3"]
+var bot_seeds := [9001, 9008]
+var terrain_plain := false
+var run_fight := false
+var _colors_forced := false
 var _enemy_cache := {}
 
 
 func _enemy_key(team: int) -> Array:
-	return [Engine.get_physics_frames(), roster_ver, units.size(), towers.size(), team]
+	return [sim_frame, roster_ver, units.size(), towers.size(), team]
 
 
 func enemy_entities(team: int) -> Array:
@@ -2550,6 +2653,29 @@ func enemy_units(team: int) -> Array:
 				continue
 			out.append(u)
 	_enemy_cache[team + 10] = [key, out]
+	return out
+
+
+## Every body an area effect on `team`'s enemies reaches: the enemy list plus
+## any `splashable` enemy (untargetable, not out of reach of a splash: a
+## cloaked Bugssassin, a rolling Roly-Poly). Picking a target uses enemy_entities / enemy_units; hitting
+## everything in an area (spells, splash, sweeps, cones) uses these. Read-only
+## like those (with nothing cloaked it is the same cached array).
+func area_victims(team: int) -> Array:
+	var extra := _cloaked_foes(team)
+	return enemy_entities(team) if extra.is_empty() else enemy_entities(team) + extra
+
+
+func area_units(team: int) -> Array:
+	var extra := _cloaked_foes(team)
+	return enemy_units(team) if extra.is_empty() else enemy_units(team) + extra
+
+
+func _cloaked_foes(team: int) -> Array:
+	var out: Array = []
+	for u in units:
+		if is_instance_valid(u) and not u.dead and int(u.team) != team and u.get("splashable") == true 				and u.get("untargetable") == true and u.get("dropping") != true and u.get("held") != true:
+			out.append(u)
 	return out
 
 
@@ -2593,7 +2719,7 @@ const GROUND_FIRE_SCRIPT := preload("res://scripts/ground_fire.gd")
 func apply_burn_at(center: Vector2, radius_t: float, burn: float, team: int, ticks: int = 4) -> void:
 	if burn <= 0.0:
 		return
-	for e in enemy_entities(team):
+	for e in area_victims(team):
 		if not is_instance_valid(e) or e.dead or not e.has_method("apply_burn"):
 			continue
 		var d: float = tiles_between(center, e.position)
@@ -2614,7 +2740,7 @@ func spell_blast(center: Vector2, radius_t: float, dmg: float, team: int, tower_
 	elif radius_t <= 0.0:
 		var best: Node = null
 		var best_d := INF
-		for e in enemy_entities(team):
+		for e in area_victims(team):
 			if not is_instance_valid(e) or e.dead:
 				continue
 			var d0: float = tiles_between(center, e.position)
@@ -2624,7 +2750,7 @@ func spell_blast(center: Vector2, radius_t: float, dmg: float, team: int, tower_
 		if best != null:
 			hits = [best]
 	else:
-		hits = enemy_entities(team).duplicate()
+		hits = area_victims(team).duplicate()
 	for e in hits:
 		if not is_instance_valid(e) or e.dead:
 			continue
@@ -2840,7 +2966,7 @@ func spawn_splash_ring(center: Vector2, radius_t: float, team: int) -> void:
 
 
 func damage_at_point(center: Vector2, radius_t: float, dmg: float, team: int, tower_mult: float = 1.0) -> void:
-	for e in enemy_entities(team):
+	for e in area_victims(team):
 		if not is_instance_valid(e):
 			continue
 		var amount := dmg
@@ -2868,7 +2994,7 @@ func spawn_damage_text(at: Vector2, amount: float, tint: Color) -> void:
 
 func death_aoe(center: Vector2, radius_t: float, dmg: float, slow_amount: float, slow_time: float, owner_team: int) -> void:
 	# troops only â€” the blast does not chip towers
-	for e in enemy_units(owner_team).duplicate():
+	for e in area_units(owner_team).duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
 		if tiles_between(center, e.position) > radius_t + float(e.get_radius_t()) * 0.5:
@@ -2887,7 +3013,7 @@ func death_aoe(center: Vector2, radius_t: float, dmg: float, slow_amount: float,
 ## only, the same reach rule): every enemy troop within `radius_t` tiles of
 ## `center` is stunned `stun` s. No damage.
 func grenade_blast(center: Vector2, radius_t: float, stun: float, owner_team: int) -> void:
-	for e in enemy_units(owner_team).duplicate():
+	for e in area_units(owner_team).duplicate():
 		if not is_instance_valid(e) or e.dead or e.get("stunned") == null:
 			continue
 		if tiles_between(center, e.position) > radius_t + float(e.get_radius_t()) * 0.5:
@@ -3181,6 +3307,62 @@ func use_ability(player: int) -> bool:
 	return true
 
 
+## The player's own presses (the HUD button, the keys, the click on a target),
+## recorded for the replay; bots call use_ability / use_ability_on directly.
+func player_use_ability(player: int) -> bool:
+	if sim.replaying:
+		return false
+	sim.record({"t": "ability", "p": player})
+	return use_ability(player)
+
+
+func player_use_ability_on(player: int, u: Node) -> bool:
+	if sim.replaying:
+		return false
+	sim.record({"t": "ability_on", "p": player, "target": sim.target_of(u)})
+	return use_ability_on(player, u)
+
+
+func player_launch_hero(player: int) -> void:
+	if sim.replaying:
+		return
+	sim.record({"t": "hero", "p": player})
+	launch_hero(player)
+
+
+## A recorded input coming back in a replay (DDMatchSim, before the tick it
+## came in ahead of).
+func replay_command(c: Dictionary) -> void:
+	var p := int(c["p"])
+	match String(c["t"]):
+		"deploy":
+			deploy(p, int(c["i"]), Vector2(float(c["x"]), float(c["y"])))
+		"ability":
+			use_ability(p)
+		"ability_on":
+			var u: Node = sim.find_target(c["target"])
+			if u != null:
+				use_ability_on(p, u)
+		"hero":
+			launch_hero(p)
+
+
+## [ and ] halve and double the match's speed (1/4 to 64 times), \ puts it back.
+func _speed_key(keycode: int) -> bool:
+	var x: float = sim.speed if sim.speed > 0.0 else 64.0
+	if keycode == KEY_BRACKETRIGHT:
+		x = minf(64.0, x * 2.0)
+	elif keycode == KEY_BRACKETLEFT:
+		x = maxf(0.25, x * 0.5)
+	elif keycode == KEY_BACKSLASH:
+		x = 1.0
+	else:
+		return false
+	sim.set_speed(x)
+	banner_flash("Speed x%s" % str(x))
+	return true
+
+
 ## Fire `player`'s aimed ability at `u` (the click after arming it, or the bot
 ## directly). Pays and starts the cooldown only if it goes off.
 func use_ability_on(player: int, u: Node) -> bool:
@@ -3312,6 +3494,7 @@ func toggle_relic_shelf() -> void:
 func debug_toggle_relic(id: String) -> void:
 	if RELIC_DB.get_relic(id).is_empty():
 		return
+	sim.taint("debug relic")
 	var mine: Array = relics[0]
 	if mine.has(id):
 		mine.erase(id)
@@ -3333,6 +3516,7 @@ func debug_toggle_relic(id: String) -> void:
 func deploy_debug(world: Vector2) -> void:
 	if debug_kind == "" or match_over:
 		return
+	sim.taint("debug spawn")
 	var t := tile_of(world)
 	var team := 0
 	if t.y <= BAND_TOP - 1:
@@ -3362,6 +3546,7 @@ const DEBUG_GOLD := 2.0
 
 
 func _debug_gold(player: int, message: String) -> void:
+	sim.taint("debug gold")
 	gold[player] = minf(gold_max, float(gold[player]) + DEBUG_GOLD)
 	draw_card(player)
 	if message != "":
@@ -3395,7 +3580,7 @@ func can_deploy(team: int, kind: String, world: Vector2) -> bool:
 	var t := tile_of(world)
 	if not valid_tile(t):
 		return false
-	if DDCard.is_spell(kind):
+	if DDCard.casts_like_spell(kind):
 		return true
 	if is_water(t):
 		return false
@@ -3418,6 +3603,20 @@ func can_deploy(team: int, kind: String, world: Vector2) -> bool:
 		if is_instance_valid(tw) and not tw.dead and int(tw.team) != team:
 			if tiles_between(world, tw.position) < TOWER_BUFFER:
 				return false
+	var back := int(DDCard.get_card(kind).get("deploy_back", 0))
+	if back > 0:
+		# its ground ends `back` rows short of a troop's (the Roly-Poly): the
+		# tile that many rows nearer the enemy has to be a troop's ground
+		var ahead := Vector2i(t.x, t.y - back if team == 0 else t.y + back)
+		if ahead.y < 0 or ahead.y >= GRID_H:
+			return false
+		return _troop_ground(team, ahead)
+	return _troop_ground(team, t)
+
+
+## Whether a troop's zone takes in tile `t`: its own half and the near band
+## rows, a pocket a fallen tower opened, a band tile it controls.
+func _troop_ground(team: int, t: Vector2i) -> bool:
 	if team == 0:
 		if t.y >= BAND_BOTTOM + 1:
 			return true
@@ -3566,7 +3765,7 @@ func spawn_troop(kind: String, team: int, world: Vector2, single: bool = false) 
 		banner_flash("%s: %s %d" % [DDCard.pretty(kind), "Puissance" if String(dominion["stat"]) == "puissance" else "Armor",
 			int(puissance[team] if String(dominion["stat"]) == "puissance" else armor[team])])
 		return null
-	if DDCard.is_spell(kind):
+	if DDCard.casts_like_spell(kind):
 		if kind == "snowball":
 			# a rolling lane cleaner, not a bolt from a tower
 			var sb := DDSnowball.new()
@@ -3864,6 +4063,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
 		set_view_mode(1 - view_mode)
 		return
+	if event is InputEventKey and event.pressed and not event.echo and _speed_key(event.keycode):
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_A and view_mode == 1:
 		toggle_debug_shelf()
 		return
@@ -3877,7 +4078,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				panels[0].select_index(int(event.keycode - KEY_1))
 			return
 		if event.keycode == KEY_9:
-			use_ability(0)
+			player_use_ability(0)
 			return
 	# debug cheats â€” only while both hands are on screen (Tab)
 	if event is InputEventKey and event.pressed and not event.echo and view_mode == 1:
@@ -3892,17 +4093,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			_debug_gold(1, "+2 gold and a card: PLAYER 2")
 			return
 		if event.keycode == KEY_S:
+			sim.taint("debug elite")
 			start_spider_encounter()
 			return
 		if event.keycode == KEY_R and not match_over:
 			toggle_relic_shelf()
 			return
 		if event.keycode == KEY_K:
+			sim.taint("debug elite")
 			start_kraken_encounter()
 			return
 		# P: +1 Puissance, O: +1 Armor, for player 1 (with Shift: player 2)
 		if event.keycode == KEY_P or event.keycode == KEY_O:
 			var who := 1 if event.shift_pressed else 0
+			sim.taint("debug scaling")
 			if event.keycode == KEY_P:
 				add_puissance(who, 1.0)
 			else:
@@ -3929,7 +4133,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if on_king and ability_aim == 0 and ability_target_at(0, am) == king:
 			on_king = false
 		if ability_button_rect(0).has_point(am) or on_king:
-			use_ability(0)
+			player_use_ability(0)
 			return
 		if match_over:
 			return
@@ -3940,13 +4144,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			var who: int = ability_aim
 			var hit: Node = ability_target_at(who, world)
 			if hit != null:
-				use_ability_on(who, hit)
+				player_use_ability_on(who, hit)
 			else:
 				banner_flash("No unit there for %s" % commander_name(String(ability[who])))
 			return
 		for p in 2:
 			if hero_prompt_active(p) and hero_prompt_rect(p).has_point(world):
-				launch_hero(p)
+				player_launch_hero(p)
 				return
 		if board_rect().has_point(world):
 			# a card that is already lifted owns this click: the hand panel drops it on

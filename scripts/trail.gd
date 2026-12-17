@@ -17,7 +17,7 @@ func setup(a: Node2D, f: float, tm: int) -> void:
 	z_index = 1
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	if clock >= life:
 		queue_free()

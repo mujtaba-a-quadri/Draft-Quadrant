@@ -182,7 +182,7 @@ func add_poison(_amount: float) -> void:
 	pass
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	flash = maxf(0.0, flash - delta * 5.0)
 	strike_t = maxf(0.0, strike_t - delta)
@@ -414,7 +414,7 @@ func _tick_ooze(delta: float) -> void:
 	pool_cd -= delta
 	if pool_cd <= 0.0:
 		pool_cd += float(cfg["pool_every"])
-		for u in arena.enemy_units(team):
+		for u in arena.area_units(team):
 			if not is_instance_valid(u) or u.dead or u.get("flying") == true or u.is_building():
 				continue
 			if in_ooze(u.position, float(u.get_radius_t())) and u.has_method("add_poison"):
@@ -531,7 +531,7 @@ func _tick_webs(delta: float) -> void:
 			lay_web_ahead_of(walker)
 	if webs.is_empty():
 		return
-	for u in arena.enemy_units(team):
+	for u in arena.area_units(team):
 		if not is_instance_valid(u) or u.dead:
 			continue
 		if u.get("flying") == true or u.is_building() or not u.has_method("slow"):
@@ -586,7 +586,7 @@ func _tick_traps(_delta: float) -> void:
 		if float(trap.get("build", 1.0)) < 1.0:
 			# still being spun: nothing to spring yet
 			continue
-		for u in arena.enemy_units(team):
+		for u in arena.area_units(team):
 			if not is_instance_valid(u) or u.dead:
 				continue
 			if u.get("flying") == true or u.is_building():

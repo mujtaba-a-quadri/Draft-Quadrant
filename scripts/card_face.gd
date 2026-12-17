@@ -90,7 +90,7 @@ static func tip_for(hit: Dictionary) -> Array:
 
 const ATTACK_NAMES := {
 	"dragon": "Claw", "chicken": "Burst", "penny": "Swipes", "pen": "Blowgun", "obsidian": "Nip", "wu": "Staff", "neko": "Beam", "gilgamesh": "Serpent Lash", "enkidu": "Spear", "mantis": "Claws", "mantisf": "Scythe", "elf": "Longbow", "archibald": "Yazh Bow", "lich": "Reaping Scythe", "shrimp": "Snap", "ammit": "Claws", "beetle": "Boiling Spray", "culverin": "Culverin", "mantisshrimp": "Cavitation Punch", "nessie": "Loch Beam", "dolphin": "Beak", "groupers": "Gulp", "scuba": "Speargun", "militia": "Spear", "ballista": "Siege Bolt", "frog": "Poison Leap", "phalanx": "Spear", "wolves": "Bite", "meerkats": "Bite", "rodents": "Bite", "rat": "Bite", "mouse": "Bite", "drake": "Claws", "ant": "Bite", "anthill": "Ants", "goatrider": "Tomahawk", "valkyrie": "Lance","ratbones": "Bite", "raptorbones": "Bite","magma": "Flame Feathers","aphid": "Spit Spread", "fu": "Boomerang",
-	"slate": "Jawbreaker", "honeycreeper": "Dive", "hedgehog": "Quills",
+	"slate": "Jawbreaker", "honeycreeper": "Dive", "hedgehog": "Quills", "hallucigenia": "Tickle", "bugssassin": "Blade Arms", "rolypoly": "Shell Bash",
 	"hero": "Sword", "alchemist": "Splash Potion", "zombie": "Claw",
 	"snowman": "—", "idol": "Taunt", "lizard": "Rifle", "warren": "Burrow",
 	"ovomachine": "Hatch", "laniakea": "Greatsword", "femme": "Needle",
@@ -129,7 +129,7 @@ const ICON_INFO := {
 	"charge": ["Builds speed", "roll: faster and harder the longer it moves"],
 	"shield": ["Damage reduction", "guard, curl, shield"],
 	"regen": ["Heals", "staff rage regen"],
-	"evasive": ["Untargetable at times", "dodge (Penny's fade)"],
+	"evasive": ["Untargetable at times", "dodge (Penny's fade), cloak (Bugssassin)"],
 	"giant": ["Giant", "giant: cannot be grabbed or carried"],
 	"hourglass": ["Lifetime", "lifetime: how long it lasts, in the corner"],
 	"death": ["On death", "death_aoe, on_death summon, hatch"],
@@ -169,6 +169,9 @@ const ATTACKS := {
 	"enkidu": [["ranged", "Spear Throw", 45, "3 - 4.5 tiles"], ["melee", "Spear", 24, "hits air"]],
 	"frog": [["special", "Poison Leap", 10, "poison, once, 2 tiles"]],
 	"hedgehog": [["melee", "Quills", 12, "curl burst + 8 thorns"]],
+	"rolypoly": [["special", "Roll", 40, "3.5 tiles in 2 s, stuns 1 s; again at half HP"], ["melee", "Shell Bash", 28, "every 1.4 s once uncurled"]],
+	"bugssassin": [["melee", "Ambush", 72, "cloaked, from behind: uncloaks"], ["melee", "Blade Arms", 36, "once seen, every 1.1 s"]],
+	"hallucigenia": [["melee", "Tickle", 6, "at buildings, every 0.5 s"], ["special", "Spines", 10, "on melee attackers: stun 1 s"]],
 	"moose": [["melee", "Stomp", 34, "rears and stomps"], ["special", "Gravity Pull", 0, "3 - 4.5 tiles: 2 in, 40 deg cone"],
 		["melee", "Hind Kick", 55, "from behind: stun 1 s, shove 1"]],
 	"snowman": [["special", "Meltdown", 30, "on death: 3 tiles, slows"]],
@@ -457,7 +460,7 @@ static func _card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, cost_
 # ------------------------------------------------------------------ what it says
 
 static func _hp_text(d: Dictionary, m: float = 1.0) -> String:
-	if String(d.get("type", "troop")) == "spell":
+	if String(d.get("type", "troop")) == "spell" and not d.has("tumble"):
 		return ""
 	var hp := int(round(float(d["hp"])))
 	if d.has("partner"):
@@ -533,6 +536,13 @@ static func _info_text(d: Dictionary, short: bool = false) -> String:
 		parts.append(tribe)
 	if d.has("dominion"):
 		parts.append_array(["Cast anywhere", "lasts the fight"] if not short else ["Anywhere", "this fight"])
+	elif d.has("tumble"):
+		var tb: Dictionary = d["tumble"]
+		if short:
+			parts.append_array(["rolls %.1f" % float(tb["distance"]), "%d back" % int(d.get("deploy_back", 0))])
+		else:
+			parts.append_array(["Rolls in %.1f tiles" % float(tb["distance"]),
+				"%d tiles behind a troop's line" % int(d.get("deploy_back", 0))])
 	else:
 		match String(d.get("type", "troop")):
 			"spell":
@@ -629,7 +639,7 @@ static func traits_of(kind: String) -> Array:
 		out.append(["poison", ""])
 	if d.has("slow") or d.has("slow_time") or d.has("death_aoe"):
 		out.append(["slow", ""])
-	if float(payload.get("stun", 0.0)) > 0.0 or d.has("greatsword") or d.has("punch") or d.has("kick"):
+	if float(payload.get("stun", 0.0)) > 0.0 or d.has("greatsword") or d.has("punch") or d.has("kick") or d.has("thorns") or d.has("tumble"):
 		out.append(["stun", ""])
 	if d.has("knock") or d.has("curl") or d.has("staff") or d.has("boomerang") or d.has("greatsword") \
 			or d.has("wool") or (d.has("roll") and kind == "snowball") or d.has("punch") or d.has("kick") or d.has("gravity"):
@@ -650,7 +660,7 @@ static func traits_of(kind: String) -> Array:
 		out.append(["shield", ""])
 	if d.has("staff") or d.has("gulp"):
 		out.append(["regen", ""])
-	if d.has("dodge"):
+	if d.has("dodge") or d.has("cloak") or d.has("tumble"):
 		out.append(["evasive", ""])
 	if bool(d.get("giant", false)):
 		out.append(["giant", ""])

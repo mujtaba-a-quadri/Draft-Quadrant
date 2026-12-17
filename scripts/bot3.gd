@@ -86,7 +86,7 @@ func _tick_push() -> void:
 	
 	if enemy_on_half:
 		if push_start_frame < 0:
-			push_start_frame = Engine.get_physics_frames()
+			push_start_frame = int(arena.sim_frame)
 			push_tower_hp_start = _my_towers_total_hp()
 		push_peak_value = maxf(push_peak_value, current_push_value)
 	else:
@@ -229,7 +229,7 @@ func _get_mode(standing: float) -> String:
 
 
 func _anchors_v3(kind: String, mode: String, standing: float) -> Array:
-	var spell: bool = DDCard.is_spell(kind)
+	var spell: bool = DDCard.casts_like_spell(kind)
 	var out: Array = []
 	
 	if mode == "defend":
@@ -296,7 +296,7 @@ func _has_enemy_on_my_half() -> bool:
 
 
 func _score_v3(kind: String, pos: Vector2, mode: String, standing: float) -> float:
-	var spell: bool = DDCard.is_spell(kind)
+	var spell: bool = DDCard.casts_like_spell(kind)
 	
 	# Spell-specific scoring for v3
 	if spell:

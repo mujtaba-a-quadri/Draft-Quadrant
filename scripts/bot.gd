@@ -37,7 +37,7 @@ func setup(a, p: int, seed_value: int) -> void:
 	think_cd = 0.3 + rng.randf() * 0.35
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if arena == null or not enabled or arena.match_over:
 		return
 	if armed:
@@ -317,7 +317,7 @@ func _dps_of(e: Node) -> float:
 
 func _anchors(kind: String) -> Array:
 	var out: Array = []
-	var spell := DDCard.is_spell(kind)
+	var spell := DDCard.casts_like_spell(kind)
 	var hold := 1.1 if spell else 1.4
 	for e in arena.enemy_entities(player):
 		if not is_instance_valid(e) or e.dead:
@@ -354,7 +354,7 @@ func _score(kind: String, pos: Vector2) -> float:
 	var cost := float(data["cost"])
 	var pressure := clampf((float(arena.gold[player]) - 4.0) / 6.0, 0.0, 1.0)
 	var s := pressure * 2.3
-	if DDCard.is_spell(kind):
+	if DDCard.casts_like_spell(kind):
 		var radius := float(data["splash"])
 		var dmg := float(data["dmg"])
 		for e in arena.enemy_entities(player):

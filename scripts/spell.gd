@@ -38,7 +38,7 @@ func setup(a: Node2D, k: String, tm: int) -> void:
 	z_index = 20
 
 
-func _physics_process(_delta: float) -> void:
+func sim_tick(_delta: float) -> void:
 	if fired:
 		return
 	fired = true
@@ -65,11 +65,11 @@ func _physics_process(_delta: float) -> void:
 
 ## The enemy body this was cast on: the one whose body the cast point is in
 ## (aim_point puts the cast exactly on the locked body's centre, a frame ago).
-## Troops, buildings, towers and bosses alike.
+## Troops, buildings, towers and bosses alike, and a cloaked Bugssassin.
 func _locked_target() -> Node:
 	var best: Node = null
 	var best_d := INF
-	for e in area.enemy_entities(team):
+	for e in area.area_victims(team):
 		if not is_instance_valid(e) or e.dead:
 			continue
 		var d: float = area.tiles_between(position, e.position)

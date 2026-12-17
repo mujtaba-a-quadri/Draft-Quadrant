@@ -32,6 +32,15 @@ godot --headless --path . --fixed-fps 60 -- --botsim3=<seed>      # v3 vs v1 (v3
 godot --headless --path . --fixed-fps 60 -- --botsim3v2=<seed>    # v3 vs v2
 ```
 
+The bot sim runs flat out without drawing (~3-4 s a match); add `--render` to watch it. Replays and speed:
+
+```
+godot --path . -- --replay=user://replays/last.json     # watch the last match again (saved at every match end)
+godot --headless --path . --fixed-fps 60 -- --replay=<file> --speed=max --norender   # check one: prints REPLAY match / DIVERGED
+godot --path . -- --match --speed=4                     # any match at 0.25 - 64x (max = flat out); [ ] \ in game
+godot --path . -- --match --bots=both --norender        # run it without drawing
+```
+
 Each run prints one `BOTSIM result seed=... v2=... winner=... hp0=... hp1=...` line. Compare those lines before and after every bot or balance change; do not judge by feel.
 
 Dev scenarios (`scripts/dev_capture.gd`, loaded only when a `--shots=`, `--demo` or `--scenario=` argument is present):
@@ -52,13 +61,15 @@ Live evals run through the `addons/godot_ai` editor plugin (enabled in `project.
 
 **Scene hub.** `scripts/arena.gd` is the root of `scenes/arena.tscn` and owns all match state: towers, gold, hands and queues, deploy and staging rules, the match clock and win conditions, hero abilities, effect spawners, and input. It delegates geometry to `board.gd` (`DDBoard`, pure statics: grid and tile/screen maths) and painting to `arena_draw.gd` (`DDArenaDraw`). Every drawing primitive goes through `tile_rect()` / `tile_center()` / `tile_of()`; keep it that way.
 
-**Balance surface.** `scripts/card_db.gd` holds every card's data and the deck `ORDER`. Behaviour flags live here too (`roll`, `boomerang`, `chicken`, `kamikaze`, `spread`, `dodge`, `summon`, `death_aoe`, `troops_only`, `flying_unit`, `hits_air`, `stationary`, `lifetime`, `shoots`, `payload`, `cooldown_per_tile`, `greatsword`, `needle`, `guard`, `becomes`, `gives`, `spent`, `draws`, `devour`, `no_presence`, `staff`, `beam`, `ritual`, `partner`, `whip`, `spear`, `frog`, `shield`, `dagger`, `pack`, `trail`, `ram`, `wool`, `scythe`, `souls`, `recoil`, `gulp`, `spray`, `punch`, `swims`; plus `tribe`, the unit type on the card label). `unit.gd` reads these in `setup()` and branches in `_attack()` / `_physics_process()`. So a card is mostly data, and code is added only for a genuinely new mechanic. Decks may hold duplicates: every card copy has an id (`arena.hand_ids` / `queue_ids`, parallel to `hands` / `queues`), and hand slots, the selection and charges bind by id; move the id along with the kind (`NOTES.md` §2).
+**Balance surface.** `scripts/card_db.gd` holds every card's data and the deck `ORDER`. Behaviour flags live here too (`roll`, `boomerang`, `chicken`, `kamikaze`, `spread`, `dodge`, `summon`, `death_aoe`, `troops_only`, `flying_unit`, `hits_air`, `stationary`, `lifetime`, `shoots`, `payload`, `cooldown_per_tile`, `greatsword`, `needle`, `guard`, `becomes`, `gives`, `spent`, `draws`, `devour`, `no_presence`, `staff`, `beam`, `ritual`, `partner`, `whip`, `spear`, `frog`, `shield`, `dagger`, `pack`, `trail`, `ram`, `wool`, `scythe`, `souls`, `recoil`, `gulp`, `spray`, `punch`, `swims`, `thorns`, `cloak`, `tumble`, `deploy_back`; plus `tribe`, the unit type on the card label). `unit.gd` reads these in `setup()` and branches in `_attack()` / `_physics_process()`. So a card is mostly data, and code is added only for a genuinely new mechanic. Decks may hold duplicates: every card copy has an id (`arena.hand_ids` / `queue_ids`, parallel to `hands` / `queues`), and hand slots, the selection and charges bind by id; move the id along with the kind (`NOTES.md` §2).
 
 **Card presentation is split across two dispatch tables.** `art.gd` draws each card twice: `creature()` for board and card art, and `icon()` for the deploy preview. Missing `icon` renders as a magenta circle. `card_face.gd` (`DDCardFace`) is the trading-card face: attack rows (`ATTACK_NAMES`, multi-hit `ATTACKS`), attribute icons derived from card data (`traits_of()`), the summon coin, and a trim / middle-line colour pair (`trim` / `line`, set from the arena's `card_trim` / `card_line` exports). Colours in it go through `_c()` so the face fades.
 
 **Projectiles and statuses.** `projectile.gd` covers bolts, darts and pellets, with modes `bolt`, `splash` and `return` (boomerang), and a payload dictionary (`burn`, `stun`, `knock`, `first_hit`) applied on impact. Burn and slow are the only statuses; a unit holds one, and the newest application replaces it.
 
-**Determinism is load-bearing.** Combat runs in `_physics_process` on fixed ticks with no randomness; only cosmetics (confetti, sound pick) roll dice. Decks are shuffled from a seed. Anything that adds randomness to combat, or reads wall-clock time, breaks the A/B harness and the byte-identical refactor check.
+**Match clock (`match_sim.gd`, `DDMatchSim`, `arena.sim`).** Owns the tick: every fight node has `sim_tick(delta)` (not `_physics_process`), called by `sim.step()` in scene-tree order with a fixed 1/60 s; `arena.sim_frame` is the tick count. A match starts from one config dictionary (`DDMatchSim.base_config()`: decks, commanders, deck seed, bots and seeds, relics...), built by `arena._launch_config`, `DDBotSim.config_for` or a replay. Player inputs go through recorded `player_*` wrappers / `try_deploy_at`; config + inputs is the replay. Speed (`set_speed`) and drawing (`set_render`) never change the fight. `NOTES.md` §19.
+
+**Determinism is load-bearing.** Combat runs in `sim_tick` on fixed ticks with no randomness; only cosmetics (confetti, sound pick) roll dice. Decks are shuffled from a seed. Anything that adds randomness to combat, or reads wall-clock time, breaks the A/B harness, replays and the byte-identical refactor check. Gameplay never uses `_physics_process`, `Engine.get_physics_frames()` or `Engine.physics_ticks_per_second` (`NOTES.md` §5).
 
 **Bot.** `bot.gd` (v1, flat utility scorer) is kept deliberately as the baseline. `bot2.gd` (v2) runs perception → state (DEFEND / COUNTER / ATTACK / HOLD) → scored (card × anchor) play → softmax pick → 0.55 s telegraph. Card roles are derived from card data by `bot_matrix.gd` (`roles_of()`), and only `bot_matrix.ANSWER` is hand-tuned. `bot3.gd` (v3, extends v2) adapts to gold standing (defend / attack / as v2) and is the in-game opponent (side 1 in `arena._setup_bots`). `bot_sim.gd` (`DDBotSim`) is the headless harness and is wired in `arena.gd` via `--botsim=`.
 

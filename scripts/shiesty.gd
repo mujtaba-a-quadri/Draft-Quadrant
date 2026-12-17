@@ -89,7 +89,7 @@ func get_radius_t() -> float:
 	return radius_t
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if dead:
 		return
 	clock += delta
@@ -240,7 +240,7 @@ func _escape() -> void:
 	_finish()
 
 
-## Burn and slow, ticked exactly as on a troop (DDUnit._physics_process).
+## Burn and slow, ticked exactly as on a troop (DDUnit.sim_tick).
 func _tick_status(delta: float) -> void:
 	if burn_pulse > 0.0:
 		burn_pulse = maxf(0.0, burn_pulse - delta * 1.7)

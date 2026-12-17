@@ -24,7 +24,7 @@ func setup(a: Node2D, f: Vector2, t: Node, tm: int) -> void:
 	z_index = 22
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	var to: Vector2 = from
 	if is_instance_valid(target):

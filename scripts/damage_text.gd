@@ -23,7 +23,7 @@ func setup(a: Node2D, at: Vector2, dmg: float, col: Color) -> void:
 	z_index = 18
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	if clock >= life:
 		queue_free()

@@ -129,6 +129,37 @@ extraction candidate.**
    `recoil.seek` false + payload `arc` (Culverin Goblin: the shrimp's
    `_snap` path without the seek, so the ball lands where it was aimed;
    `projectile.arc_tiles` lifts the drawn ball over a shadow, picture only),
+   `tumble` + `deploy_back` (Holy-Moly Roly-Poly: a `spell` card that lands a
+   troop; `DDCard.lands_troop` / `casts_like_spell` (bots, roles, the deploy
+   hint and `arena.can_deploy` treat it as the troop; `can_deploy` checks
+   `_troop_ground` on the tile `deploy_back` rows nearer the enemy);
+   `spawn_troop` gives it a DDUnit with no drop. `_start_tumble` /
+   `_tick_tumble` / `_tumble_hits` / `_end_tumble`: `tumbling` owns the tick
+   (no stun, shove or target), forward is one row nearer the enemy in the
+   board's own screen space (the board is landscape), untargetable +
+   `splashable`, out of `separate_units`; again once at `again_at` HP from
+   `apply_damage`. `curl_pose` / `tumble_spin` are picture only;
+   `tests/test_rolypoly.gd`. `unit.hp_mark()` puts a tick on the HP bar as
+   Wu's rage mark: dragon, alchemist, Roly-Poly),
+   `cloak` (Bugssassin: lands `cloaked`, which is `untargetable` (out of the
+   enemy lists, so nothing picks him), but area effects read
+   `arena.area_victims` / `area_units` (the enemy lists plus cloaked foes), so
+   spells, splash, sweeps, cones and bursts still hit him, and `aim_lock` /
+   the spell's `_locked_target` let a Firebolt lock on; `_tick_cloak` (always-run timers) keeps it set and counts
+   `cloak_idle` since the last strike (`_mark_attack` zeroes it) to
+   `recloak`; `_tick_assassin` in the card chain walks him round to
+   `_facing_of(target)`'s back (by the side when in front) and `_ambush`
+   strikes from past 110 degrees for dmg x `first_mult`, then uncloaks; seen,
+   the plain `_attack`. `can_board` refuses him. `cloak_fade` / `ambush_t` and
+   `modulate.a` (ghost for your side, shimmer for the enemy's) are picture
+   only; `tests/test_bugssassin.gd`),
+   `thorns` (Hallucigenia: `_thorns_hit` from `apply_damage`, the wool's melee
+   rule (the attacker's own body, reach under `melee`), pricks back `dmg` through
+   `_as_upgraded` under `arena.damage_guard` and then stuns `stun` s; its tickle
+   is the plain melee hit. `stand_pose` (rearing at the building) and `prick_t`
+   are picture only; `DDArt.hallucigenia` picks the stepping legs from a
+   `RandomNumberGenerator` seeded by the unit and the step, never combat dice;
+   `tests/test_hallucigenia.gd`),
    `punch` (Mantis Shrimp: `_attack_punch`, the first call in reach sets
    `punch_charging` and `atk_cd = charge`, the next lands; leaving reach
    clears the charge (the APPROACH branch), so does a stun; the stun is set
@@ -194,7 +225,7 @@ card cycles back as the same id, and a `becomes` / `gives` card (Pen, either
 whelp) is a new id. `--scenario=cardcycle` checks the Penny / Pen / whelp hand
 and deck, the draft pool and Esc pause. Anything that rewrites a hand or deck wholesale gets fresh ids from
 `_sync_ids()`; code that moves single cards must move the id with the kind.
-`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 54).
+`arena.deck_lists[p]` sets a deck (empty = one of each in `ORDER`, currently 57).
 Opening hand `OPENING_HAND` 3, `HAND_MAX` 6 (per team `arena.hand_cap(team)`:
 plus every relic's `hand_bonus`, the Bottomless Satchel's 1; the hand panel pools
 `HAND_MAX + 6` card nodes). Draws every `DRAW_INTERVAL` 12 s, and every gold spent
@@ -218,10 +249,13 @@ one softmax pick (no dice when defending) → 0.55 s telegraph → deploy.
 ```
 godot --headless --path . --fixed-fps 60 -- --botsim=<seed>      # v2 vs v1 (side flips by parity)
 godot --headless --path . --fixed-fps 60 -- --botsim=<100+seed>  # control: v1 vs v1
+godot --headless --path . --fixed-fps 60 -- --botsim3=<seed>     # v3 vs v1
+godot --headless --path . --fixed-fps 60 -- --botsim3v2=<seed>   # v3 vs v2
 ```
 
-One line per match, ~20-30 s wall for 150 s of game, **byte-identical for a given
-seed** (verified 3×). Decks are seeded, abilities handed out evenly, sides alternate.
+One line per match, ~3-4 s wall for 150 s of game (the sim runs flat out and
+draws nothing; `--render` to watch it, ~20-30 s), **byte-identical for a given
+seed** (verified 3×, and across the MatchSim refactor on 80 lines). Decks are seeded, abilities handed out evenly, sides alternate.
 Score by remaining tower HP + who won, not by vibes. Last full measurement was
 8 seeds at **5W-3L, +129 HP**; the card set and rules have changed since, so
 **re-run the baseline before trusting that number.**
@@ -305,6 +339,20 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
   200 fighting Raptor Skeletons about 230 fps (was 7.5), 100 Militia (vector
   art) about 50 fps (was 7.5). A kind added to `KINDS` must not draw anything
   that depends on its own state beyond facing and the walk clock.
+* **Gameplay ticks in `sim_tick(delta)`, never `_physics_process`** (§19). A
+  new node with a `_physics_process` that changes the fight runs outside the
+  match clock: it misses speed-up, falls out of order and breaks replays. Count
+  ticks with `arena.sim_frame` and convert seconds with
+  `DDMatchSim.TICKS_PER_SECOND`, never `Engine.get_physics_frames()` or
+  `Engine.physics_ticks_per_second` (that one changes with the speed). Anything
+  random in combat comes from a seeded `RandomNumberGenerator` in the config.
+  A player action that changes the fight goes through a recorded `player_*`
+  wrapper in `arena.gd`, or the replay will not have it.
+* **Picking a target vs hitting an area.** `enemy_entities` / `enemy_units`
+  leave out untargetable bodies (`area_victims` / `area_units` add back the
+  `splashable` ones: a cloaked Bugssassin, a rolling Roly-Poly); anything that hits everything in an area
+  (a new spell, splash, sweep, cone, burst) must loop `area_victims` /
+  `area_units` instead, or a cloaked Bugssassin walks through it.
 * **`arena.enemy_entities()` / `enemy_units()` hand out a cached array.** Every
   unit asks every tick, so the list is built once per tick and rebuilt early
   when `arena.roster_ver` goes up. Anything that adds or removes a unit or
@@ -1122,7 +1170,9 @@ route planning at the start; that is the thing to avoid, without falling back to
   `arena.WADE_SLOW` 0.4 for `WADE_TIME` 0.25 s each tick in flood water. The
   water puts a burn out (the Slow replaces it, as any slow does; so a burn
   never lasts on a wading troop); a stronger slow is kept.
-* **Water troops**: `swims` on the card (Pistol and Mantis Shrimp), read as
+* **Water troops**: `swims` on the card (every Aquatic card: both shrimps,
+  Groupers, Dolphin, Nessie, Hallucigenia; a buildings-only swimmer reaches a
+  side tower up its channel or across the flood), read as
   `unit.swimmer` = `arena.swims(kind)` in `setup()` (false on a plain board).
   `_waypoint` sends them along `terrain.swim_point` (AStarGrid2D over the swim
   tiles, corners cut by a wet line test; stranded on land, straight to the
@@ -1154,7 +1204,10 @@ route planning at the start; that is the thing to avoid, without falling back to
   origin that slides `RIVER_FLOW` 26 px/s downstream in whole pixels; the
   texture cache is keyed by colour, one per water) (`terrain.channel_draw()`: stone edges
   `CHANNEL_STONE` 0.22 of the tile each side, blocks offset half a block, the
-  water strip with streaks at `CHANNEL_FLOW` 150 px/s toward the river) before
+  water strip the same caustic net as the flood but drawn out `CHANNEL_STRETCH`
+  2.5x vertically (`_caustics_stretched`, baked nearest-neighbour from the
+  square one, cached per colour), sliding toward the river at
+  `CHANNEL_FLOW` 75 px/s (the river drifts at 26), with half see-through streaks) before
   the river; the piers and ruin bridges after the bridges, outlines drawn under
   all the decks so joins show no seam. The stone is picture only: the whole
   tile is channel.
@@ -1258,3 +1311,56 @@ route planning at the start; that is the thing to avoid, without falling back to
   Burn ticks are floored, so check a burn change in damage dealt, not stack:
   `tests/test_burn.gd` has the totals.
 * Tests: `tests/test_groupers.gd`, `tests/test_scuba.gd`, `tests/test_burn.gd`.
+
+---
+
+## 19. The match clock, configs and replays: `DDMatchSim` (built 2026-12-16)
+
+`scripts/match_sim.gd`, one per arena (`arena.sim`). It owns three things.
+
+* **The clock.** Every node that plays a part in a fight (arena, units,
+  towers, projectiles, spells, bosses, bots, effects: 20 scripts) has
+  `sim_tick(delta)` instead of `_physics_process`, and only `sim.step()` calls
+  them: `arena._physics_process` steps once per engine physics tick. `step()`
+  gathers the arena's subtree in pre-order (Godot's physics order, every node
+  at the default priority) at the start of the tick, leaves out nodes already
+  queued for deletion (at one tick a frame they were always freed before the
+  next tick) and nodes with the `sim_frozen` meta (dev captures), and passes a
+  fixed `TICK` (1/60). `frame` / `arena.sim_frame` is the tick count; the
+  enemy-list cache, card locks, ant marks and bot 3's push clock read it.
+  `ticked` fires after each tick (the bot sim's clock). Verified: the 80 bot-sim
+  lines byte-identical before and after, and a fight the same tick by tick,
+  all at once (`run_ticks`) and at 4x (`tests/test_match_sim.gd`).
+* **The config.** A match is one dictionary (`DDMatchSim.base_config()`:
+  decks, upgrades, commanders, deck seed, bots and their seeds, bridges,
+  terrain, relics, Puissance / Armor, a run's tower HP, the clock, the elite,
+  run rules). `arena._ready` takes a pending replay (`DDMatchSim.set_pending`),
+  else `--replay=<file>`, else the bot sim's (`DDBotSim.config_for`), else
+  builds one from the launch (`_launch_config`: the run, the flags, random
+  commanders, a random deck seed picked there so it can be replayed), and
+  `_start_match(cfg)` sets everything up from it. A run fight's time-out rule
+  reads `run_fight`, not `Run.active`, so its replay plays by run rules.
+* **Replays.** The config plus the player's inputs, each stamped with the
+  tick. Placements and the ability / hero buttons go through
+  `sim.record` (`try_deploy_at`, `player_use_ability`, `player_use_ability_on`,
+  `player_launch_hero`); those come in between ticks and play back before the
+  next one. A queued placement ("staged") fires inside the arena's tick and
+  plays back there (`_tick_staged`). An ability's target is its index in
+  `arena.units` / `arena.towers` at that tick (plus its kind to check). Bots
+  are not recorded: they are deterministic from their seeds. Debug keys,
+  spawns, relic and scaling cheats and toggling a bot `taint` the match (it
+  still saves, with a warning). Saved at the end of every match to
+  `user://replays/last.json` and a dated copy (not for the bot sim or tests);
+  `--replay=<file>` plays one back with your input blocked, and at the end
+  prints `REPLAY match` or `REPLAY DIVERGED` (and quits when headless or
+  `--norender`).
+* **Speed and drawing.** `set_speed(x)` raises the engine's physics ticks per
+  second to 60x (0 = 64x, as fast as it goes) while every tick stays exactly
+  1/60 s; `[` / `]` halve / double it in a match, `\` resets, `--speed=<x|max>`
+  from the command line. `set_render(false)` / `--norender` hides the arena and
+  its layers, so no `_draw` runs: headless that alone is about 6x (the art
+  code ran even with no screen). The bot sim does both unless `--render`.
+  Leaving the arena puts the engine back at 60 ticks a second.
+* Not separated: the rules still live on the nodes (`unit.gd`, `arena.gd`).
+  The sim drives them; it does not replace them.
+

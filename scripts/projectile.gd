@@ -118,7 +118,7 @@ func _process(_delta: float) -> void:
 		queue_redraw()
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if done:
 		return
 	clock += delta
@@ -141,7 +141,7 @@ func _travel_out(delta: float) -> void:
 	position = from.lerp(to, f)
 	# a shotgun pellet: whichever body it reaches first eats it, then it is done
 	if first_hit:
-		for u in area.enemy_units(team):
+		for u in area.area_units(team):
 			if not is_instance_valid(u) or u.dead:
 				continue
 			var uid: int = u.get_instance_id()
@@ -220,7 +220,7 @@ func _travel_back(delta: float) -> void:
 
 
 func _pierce_hits() -> void:
-	for u in area.enemy_units(team):
+	for u in area.area_units(team):
 		if not is_instance_valid(u) or u.dead:
 			continue
 		var key: int = u.get_instance_id()
@@ -250,7 +250,7 @@ func _impact() -> void:
 			area.apply_burn_at(to, splash, burn, team)
 		if stun > 0.0:
 			# the shrimp's shockwave: everything in the splash is stunned
-			for e in area.enemy_units(team):
+			for e in area.area_units(team):
 				if not is_instance_valid(e) or e.dead or e.get("stunned") == null:
 					continue
 				if area.tiles_between(to, e.position) <= splash + float(e.get_radius_t()) * 0.5:
@@ -259,7 +259,7 @@ func _impact() -> void:
 			area.spawn_splash_ring(to, splash * 0.5, team)
 		if poison > 0.0:
 			# same reach rule as the damage: the edge of a body counts
-			for e in area.enemy_entities(team):
+			for e in area.area_victims(team):
 				if not is_instance_valid(e) or not e.has_method("add_poison"):
 					continue
 				if area.tiles_between(to, e.position) <= splash + float(e.get_radius_t()) * 0.5:

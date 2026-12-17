@@ -29,7 +29,7 @@ func setup(a: Node2D, d: Vector2, tm: int, delay_s: float = 1.0, epic: Vector2 =
 	z_index = 14
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	if not armed:
 		_suck(delta)
@@ -40,7 +40,7 @@ func _physics_process(delta: float) -> void:
 	var step := speed_px * delta
 	position += dir * step
 	travel += step
-	for u in area.enemy_units(team):
+	for u in area.area_units(team):
 		if not is_instance_valid(u) or u.dead:
 			continue
 		var key: int = u.get_instance_id()

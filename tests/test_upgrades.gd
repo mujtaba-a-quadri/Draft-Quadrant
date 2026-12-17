@@ -9,7 +9,7 @@ const FIGURES := [
 	["laniakea", "Leap Slam", 50.0], ["moose", "Hind Kick", 55.0], ["aphid", "Spit Spread", 40.0],
 	["snowman", "Meltdown", 30.0], ["femme", "Needle Dash", 25.0], ["fu", "Jab, Jab, Kick", 18.0],
 	["mantis", "Devour", 18.0], ["hedgehog", "Quills", 12.0], ["frog", "Poison Leap", 10.0],
-	["phalanx", "Dagger", 8.0],
+	["phalanx", "Dagger", 8.0], ["hallucigenia", "Spines", 10.0], ["bugssassin", "Ambush", 72.0], ["rolypoly", "Roll", 40.0],
 ]
 ## Second figures that were already right, with tests of their own.
 const ELSEWHERE := ["valkyrie", "nessie", "dolphin", "drake", "gilgamesh", "magma", "scuba"]
@@ -164,6 +164,29 @@ func test_dart_frog_poison(t) -> void:
 		var d: Array = await _duel(t, "frog", "frog", up, 0.8)
 		d[0]._frog_burst()
 		t.near(_name("poison", up), float(d[1].poison), _want(10.0, up))
+
+
+func test_rolypoly_roll(t) -> void:
+	for up in [false, true]:
+		var d: Array = await _duel(t, "rolypoly", "rolypoly", up)
+		d[0].tumble_hit = {}
+		d[0]._tumble_hits()
+		t.near(_name("roll", up), _lost(d[1]), _want(40.0, up))
+
+
+func test_bugssassin_ambush(t) -> void:
+	for up in [false, true]:
+		var d: Array = await _duel(t, "bugssassin", "bugssassin", up)
+		d[0]._ambush()
+		t.near(_name("ambush", up), _lost(d[1]), _want(72.0, up))
+
+
+func test_hallucigenia_spines(t) -> void:
+	for up in [false, true]:
+		var d: Array = await _duel(t, "hallucigenia", "hallucigenia", up)
+		# the dummy's club on it: a melee blow, pricked back
+		t.arena.deal_damage(d[0], 1.0, d[1].position, d[1])
+		t.near(_name("spines", up), _lost(d[1]), _want(10.0, up))
 
 
 func test_phalanx_dagger(t) -> void:

@@ -58,16 +58,25 @@ static func _board(ci: CanvasItem, a) -> void:
 	var flow: float = floorf(fmod(a.clock * RIVER_FLOW, float(rtex.get_width())))
 	var shift := Vector2(0.0, flow) if a.LANDSCAPE else Vector2(flow, 0.0)
 	_tile_texture(ci, rtex, river_span, a.board_rect().position + shift)
+	# streaks drifting downstream: each slides in from before the river's start
+	# and out past its end, clipped to the river, so none hangs over the UI
+	var streak := 34.0
 	for i in 6:
 		var phase: float = a.clock * 0.8 + float(i)
 		if a.LANDSCAPE:
 			var x: float = river_span.position.x + 10.0 + float(i) * 9.0
-			var y: float = river_span.position.y + fmod(phase * 26.0, river_span.size.y)
-			ci.draw_line(Vector2(x, y), Vector2(x, y + 34.0), a.WATER_HI, 2.0, true)
+			var y: float = river_span.position.y - streak + fmod(phase * 26.0, river_span.size.y + streak)
+			var y0: float = maxf(y, river_span.position.y)
+			var y1: float = minf(y + streak, river_span.end.y)
+			if y1 - y0 > 0.5:
+				ci.draw_line(Vector2(x, y0), Vector2(x, y1), a.WATER_HI, 2.0, true)
 		else:
 			var y2: float = river_span.position.y + 10.0 + float(i) * 9.0
-			var x2: float = river_span.position.x + fmod(phase * 26.0, river_span.size.x)
-			ci.draw_line(Vector2(x2, y2), Vector2(x2 + 34.0, y2), a.WATER_HI, 2.0, true)
+			var x2: float = river_span.position.x - streak + fmod(phase * 26.0, river_span.size.x + streak)
+			var x0: float = maxf(x2, river_span.position.x)
+			var x1: float = minf(x2 + streak, river_span.end.x)
+			if x1 - x0 > 0.5:
+				ci.draw_line(Vector2(x0, y2), Vector2(x1, y2), a.WATER_HI, 2.0, true)
 	# bridges
 	for b in a.bridges:
 		# whole tiles you can play on, plus part tiles at the edges you can't
@@ -170,18 +179,19 @@ static func _terrain_water(ci: CanvasItem, a) -> void:
 	_ripples(ci, a, water)
 
 
-## Fill `rr` with copies of a square texture laid edge to edge from `origin`
-## (each copy clipped to the rect), so separate rects tiled from the same
-## origin line up, and moving the origin slides the pattern.
+## Fill `rr` with copies of a texture laid edge to edge from `origin` (each
+## copy clipped to the rect), so separate rects tiled from the same origin line
+## up, and moving the origin slides the pattern.
 static func _tile_texture(ci: CanvasItem, tex: Texture2D, rr: Rect2, origin: Vector2) -> void:
-	var ps: float = float(tex.get_width())
-	var i0 := int(floorf((rr.position.x - origin.x) / ps))
-	var i1 := int(floorf((rr.end.x - origin.x - 0.01) / ps))
-	var j0 := int(floorf((rr.position.y - origin.y) / ps))
-	var j1 := int(floorf((rr.end.y - origin.y - 0.01) / ps))
+	var pw: float = float(tex.get_width())
+	var ph: float = float(tex.get_height())
+	var i0 := int(floorf((rr.position.x - origin.x) / pw))
+	var i1 := int(floorf((rr.end.x - origin.x - 0.01) / pw))
+	var j0 := int(floorf((rr.position.y - origin.y) / ph))
+	var j1 := int(floorf((rr.end.y - origin.y - 0.01) / ph))
 	for i in range(i0, i1 + 1):
 		for j in range(j0, j1 + 1):
-			var cell := Rect2(origin + Vector2(float(i), float(j)) * ps, Vector2(ps, ps))
+			var cell := Rect2(origin + Vector2(float(i) * pw, float(j) * ph), Vector2(pw, ph))
 			var part: Rect2 = cell.intersection(rr)
 			if part.size.x <= 0.0 or part.size.y <= 0.0:
 				continue
@@ -279,6 +289,24 @@ static func _caustics(water: Color) -> Texture2D:
 	return tex
 
 
+## The caustic net drawn out CHANNEL_STRETCH times vertically, for the water
+## in the channels. Baked from the square one, nearest-neighbour so it stays
+## pixel art; cached per colour.
+const CHANNEL_STRETCH := 2.5
+static var _stretched_cache := {}
+
+
+static func _caustics_stretched(water: Color) -> Texture2D:
+	var key := water.to_html()
+	if _stretched_cache.has(key):
+		return _stretched_cache[key]
+	var img: Image = _caustics(water).get_image()
+	img.resize(img.get_width(), int(round(float(img.get_height()) * CHANNEL_STRETCH)), Image.INTERPOLATE_NEAREST)
+	var tex := ImageTexture.create_from_image(img)
+	_stretched_cache[key] = tex
+	return tex
+
+
 static func _hash01(x: int, y: int, k: int) -> float:
 	var h: int = (x * 73856093) ^ (y * 19349663) ^ (k * 83492791)
 	h = (h ^ (h >> 13)) * 1274126177
@@ -291,10 +319,13 @@ const STONE_DARK := Color(0.36, 0.35, 0.33)
 const STONE_HI := Color(0.72, 0.71, 0.67)
 ## How fast a channel's water runs, in pixels a second (the river drifts at 26).
 const CHANNEL_FLOW := 75.0
+## Pixels between a channel's streaks, in each of its two lanes.
+const CHANNEL_STREAK_GAP := 120.0
 
 
 ## The channels: a stone-lined race, its blocks laid along both edges, and a
-## strip of water down the middle running fast toward the river.
+## strip of water down the middle running fast toward the river: the caustic
+## net of the other water, stretched vertically, plus streaks.
 static func _channels(ci: CanvasItem, a) -> void:
 	# in layers, so where channels join (a ruin's right angle) they read as one:
 	# the outlines, the stone, the water's lip, the water, the streaks
@@ -331,19 +362,32 @@ static func _channels(ci: CanvasItem, a) -> void:
 	# the water, with a light lip where it meets the stone
 	for c in pieces:
 		ci.draw_rect(c[2], STONE_HI, false, 3.0)
+	# the same caustic net as the rest of the water, drawn out vertically and
+	# racing toward the river (the river drifts at RIVER_FLOW), a whole
+	# pixel at a time
+	var origin: Vector2 = a.board_rect().position
 	for c in pieces:
-		ci.draw_rect(c[2], a.WATER)
+		var w: Rect2 = c[2]
+		var flow: Vector2 = c[1]
+		var along_x: bool = absf(flow.x) > absf(flow.y)
+		ci.draw_rect(w, a.WATER)
+		var tex: Texture2D = _caustics_stretched(a.WATER)
+		var period: float = float(tex.get_width() if along_x else tex.get_height())
+		var run: float = floorf(fmod(a.clock * CHANNEL_FLOW, period))
+		var dirv := Vector2(signf(flow.x), 0.0) if along_x else Vector2(0.0, signf(flow.y))
+		_tile_texture(ci, tex, w, origin + dirv * run)
 	for c in pieces:
 		var flow: Vector2 = c[1]
 		var w: Rect2 = c[2]
 		var along_x: bool = absf(flow.x) > absf(flow.y)
-		# fast streaks running toward the river, in two staggered lanes
+		# fast streaks running toward the river, in two staggered lanes, half
+		# see-through so the caustics under them still read as the same water
 		var across: float = w.size.y if along_x else w.size.x
 		var span: float = w.size.x if along_x else w.size.y
 		var head: float = flow.x if along_x else flow.y
 		for lane in 2:
 			var off: float = across * (0.3 if lane == 0 else 0.7)
-			var gap: float = 30.0
+			var gap: float = CHANNEL_STREAK_GAP
 			var travel: float = fmod(a.clock * CHANNEL_FLOW + float(lane) * gap * 0.5, gap)
 			var k2: float = -gap
 			while k2 < span + gap:
@@ -357,9 +401,9 @@ static func _channels(ci: CanvasItem, a) -> void:
 						s1 = span - s0
 						s0 = t0
 					if along_x:
-						ci.draw_line(Vector2(w.position.x + s0, w.position.y + off), Vector2(w.position.x + s1, w.position.y + off), a.WATER_HI, 1.6, true)
+						ci.draw_line(Vector2(w.position.x + s0, w.position.y + off), Vector2(w.position.x + s1, w.position.y + off), Color(a.WATER_HI, 0.45), 1.6, true)
 					else:
-						ci.draw_line(Vector2(w.position.x + off, w.position.y + s0), Vector2(w.position.x + off, w.position.y + s1), a.WATER_HI, 1.6, true)
+						ci.draw_line(Vector2(w.position.x + off, w.position.y + s0), Vector2(w.position.x + off, w.position.y + s1), Color(a.WATER_HI, 0.45), 1.6, true)
 				k2 += gap
 
 
@@ -370,7 +414,7 @@ static func _deploy_hint(ci: CanvasItem, a) -> void:
 	if armed != "" and not a.match_over:
 		var kind: String = armed
 		var sel_player: int = a.selection_owner()
-		if not DDCard.is_spell(kind):
+		if not DDCard.casts_like_spell(kind):
 			for row in a.GRID_H:
 				for col in range(a.col_min(row), a.col_max(row) + 1):
 					var t := Vector2i(col, row)
@@ -511,7 +555,20 @@ static func _hud(ci: CanvasItem, a) -> void:
 	# match clock (the old lane-control counter is gone; control_counts() stays
 	# for the deploy rules and the bot)
 	var chip_w := 330.0
-	var chip := Rect2(a.ORIGIN.x + a.board_rect().size.x * 0.5 - chip_w * 0.5, 10.0, chip_w, 30.0)
+	# centred over your side towers (between them on a portrait board), else
+	# over the board
+	var cx: float = a.ORIGIN.x + a.board_rect().size.x * 0.5
+	var sx := 0.0
+	var sn := 0
+	for tw in a.my_side_towers:
+		if is_instance_valid(tw):
+			sx += float(tw.position.x)
+			sn += 1
+	if sn > 0:
+		cx = sx / float(sn)
+	# two lines under where the debug line goes (it is drawn at y 30 in the Tab
+	# view; the space stays either way): the phase, and a line below it the time
+	var chip := Rect2(cx - chip_w * 0.5, 38.0, chip_w, 44.0)
 	ci.draw_rect(chip, Color(0.09, 0.08, 0.13, 0.92), true)
 	var left: int = int(ceil(a.match_time_left))
 	var mins: int = int(float(left) / 60.0)
@@ -520,10 +577,11 @@ static func _hud(ci: CanvasItem, a) -> void:
 	var inks := [Color(1.0, 0.93, 0.78), Color(1.0, 0.76, 0.42), Color(1.0, 0.45, 0.35)]
 	var ph: int = clampi(int(a.phase), 0, 2)
 	ci.draw_rect(chip, DDArt.OUTLINE if ph == 0 else Color(inks[ph]), false, 2.0)
-	var label := "%s   %d:%02d" % [names[ph], mins, left % 60]
 	var ink: Color = inks[ph]
-	ci.draw_string(ThemeDB.fallback_font, Vector2(chip.position.x + 12.0, chip.position.y + 21.0), label,
-		HORIZONTAL_ALIGNMENT_CENTER, chip_w - 24.0, 15, ink)
+	ci.draw_string(ThemeDB.fallback_font, Vector2(chip.position.x + 12.0, chip.position.y + 16.0), String(names[ph]),
+		HORIZONTAL_ALIGNMENT_CENTER, chip_w - 24.0, 14, ink)
+	ci.draw_string(ThemeDB.fallback_font, Vector2(chip.position.x + 12.0, chip.position.y + 36.0), "%d:%02d" % [mins, left % 60],
+		HORIZONTAL_ALIGNMENT_CENTER, chip_w - 24.0, 16, ink)
 	var run = a.get_node_or_null("/root/Run")
 	if run != null and run.active and not run.encounter().is_empty():
 		# the run, stacked in the empty margin left of the board

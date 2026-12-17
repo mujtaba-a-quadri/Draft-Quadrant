@@ -120,7 +120,7 @@ func add_poison(_amount: float) -> void:
 	pass
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	flash = maxf(0.0, flash - delta * 5.0)
 	mouth_t = maxf(0.0, mouth_t - delta)

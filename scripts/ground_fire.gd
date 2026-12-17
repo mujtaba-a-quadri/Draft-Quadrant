@@ -27,7 +27,7 @@ func setup(a: Node, center: Vector2, tm: int, r_t: float, cfg: Dictionary) -> vo
 	next_tick = every
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if arena == null or not is_instance_valid(arena):
 		queue_free()
 		return

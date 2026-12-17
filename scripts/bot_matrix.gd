@@ -22,7 +22,7 @@ static func roles_of(kind: String) -> Array:
 	var d: Dictionary = DDCard.get_card(kind)
 	var out: Array = []
 	var stationary := bool(d.get("stationary", false))
-	if DDCard.is_spell(kind):
+	if DDCard.casts_like_spell(kind):
 		out.append("spell")
 		if float(d.get("splash", 0.0)) > 0.0:
 			out.append("splash")
@@ -56,6 +56,6 @@ static func answer(kind: String, threat_roles: Array) -> float:
 
 ## Can this card do anything at all to a flying unit?
 static func can_hit_air(kind: String) -> bool:
-	if DDCard.is_spell(kind):
+	if DDCard.casts_like_spell(kind):
 		return true
 	return bool(DDCard.get_card(kind).get("hits_air", false))

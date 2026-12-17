@@ -741,6 +741,63 @@ const CARDS := {
 		"payload": {"wet_mult": 2.0},
 		"accent": Color(0.2, 0.66, 0.74),
 	},
+	"rolypoly": {
+		"name": "Holy-Moly Roly-Poly",
+		"cost": 4,
+		"type": "spell",
+		"tribe": "Bug",
+		"blurb": "A giant pill bug with a halo. Cast it like a troop, two tiles further back: it rolls in curled up, 3.5 tiles in 2 seconds, battering and stunning everything it passes, then uncurls to fight. At half HP it curls up and rolls again. Rolling, nothing can target it, but splash still finds it.",
+		# the troop it uncurls into: dmg / interval are its headbutt
+		"hp": 380.0, "dmg": 28.0, "speed": 0.6, "reach": 0.6, "interval": 1.4,
+		"radius": 0.7, "splash": 1.0, "aggro": 6.0, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"hits_air": false,
+		"giant": true,
+		# where it may go: a troop's ground, `deploy_back` rows short of a troop's line
+		"deploy_back": 2,
+		# the roll: `distance` tiles forward in `time` s, curled (untargetable but
+		# splashable); `dmg` (raised by an upgrade) and a `stun` to everything
+		# within `radius` tiles (once each per roll); again once at `again_at` HP
+		"tumble": {"distance": 3.5, "time": 2.0, "dmg": 40.0, "radius": 1.0, "stun": 1.0, "again_at": 0.5},
+		"accent": Color(0.56, 0.6, 0.68),
+	},
+	"bugssassin": {
+		"name": "Bugssassin",
+		"cost": 4,
+		"type": "troop",
+		"tribe": "Bug",
+		"blurb": "An insect assassin in a maroon cloak. He lands cloaked and nothing can target him; he stalks round behind a troop and his first strike, twice as hard, gives him away. After 2 seconds without a strike he fades out again.",
+		# dmg / interval: his blade arms once he has been seen
+		"hp": 150.0, "dmg": 36.0, "speed": 1.25, "reach": 0.6, "interval": 1.1,
+		"radius": 0.42, "splash": 0.0, "aggro": 7.0, "stationary": false, "lifetime": 0.0,
+		"buildings_only": false,
+		"troops_only": true,
+		"hits_air": false,
+		# lands cloaked (untargetable, as Penny's fade); cloaked, he only strikes
+		# from more than 110 degrees behind his target, for dmg x first_mult, and
+		# that strike uncloaks him; `recloak` s without a strike cloaks him again
+		"cloak": {"first_mult": 2.0, "recloak": 2.0},
+		"accent": Color(0.5, 0.1, 0.16),
+	},
+	"hallucigenia": {
+		"name": "Hallucigenia",
+		"cost": 3,
+		"type": "troop",
+		"tribe": "Aquatic",
+		"blurb": "A spiny Cambrian worm on fourteen legs, headed for the nearest building. There it rears up on its back legs and tickles it with the tentacles under its chin. Hit it up close and its spines prick back and stun.",
+		# dmg / interval: the tickle, standing at the building
+		"hp": 160.0, "dmg": 6.0, "speed": 0.75, "reach": 0.5, "interval": 0.5,
+		"radius": 1.45, "splash": 0.0, "aggro": 7.5, "stationary": false, "lifetime": 0.0,
+		"buildings_only": true,
+		# a water troop, as every Aquatic card is: it walks the river, the
+		# channels and the flood, and only those (a sea-floor animal)
+		"swims": true,
+		# a melee blow on it (struck up close by anything with less than `melee`
+		# tiles of reach, as the Goat Rider's wool) is pricked back for `dmg`
+		# (raised by an upgrade) and the attacker stunned `stun` s
+		"thorns": {"dmg": 10.0, "stun": 1.0, "melee": 2.0},
+		"accent": Color(0.86, 0.6, 0.56),
+	},
 	"groupers": {
 		"name": "Groupers",
 		"cost": 3,
@@ -1139,7 +1196,7 @@ const CARDS := {
 		"name": "South Sea Kraken",
 		"cost": 0,
 		"type": "troop",
-		"tribe": "Beast",
+		"tribe": "Aquatic",
 		"blurb": "Elite. Five tentacles first. Sink them all and the Kraken itself surfaces, raises them again at half strength and spews homing orbs.",
 		"hp": 500.0, "dmg": 0.0, "speed": 0.0, "reach": 0.0, "interval": 0.0,
 		"radius": 1.5, "splash": 0.0, "aggro": 0.0, "stationary": true, "lifetime": 0.0,
@@ -1166,7 +1223,7 @@ const CARDS := {
 		"name": "Kraken Tentacle",
 		"cost": 0,
 		"type": "building",
-		"tribe": "Beast",
+		"tribe": "Aquatic",
 		"blurb": "Rooted to one tile, leaning up to a tile any way. Slams, spins when it is nearly dead, and shoots a slow purple arrow when nothing is near.",
 		# dmg / reach / interval are the slam
 		"hp": 150.0, "dmg": 30.0, "speed": 0.0, "reach": 3.5, "interval": 2.5,
@@ -1204,7 +1261,7 @@ const CARDS := {
 		"name": "Tentacle",
 		"cost": 2,
 		"type": "troop",
-		"tribe": "Beast",
+		"tribe": "Aquatic",
 		"blurb": "The ability's grappler: bursts up under the enemy troop with the most HP, coils round it and holds it for 4 s, squeezing for 7 every 1.6 s.",
 		# the live numbers are arena.TENTACLE_*; these mirror them for the inspector
 		"hp": 20.0, "dmg": 7.0, "speed": 0.0, "reach": 0.0, "interval": 1.6,
@@ -1305,7 +1362,7 @@ static func upgraded(kind: String) -> Dictionary:
 static func has_own_upgrade(kind: String) -> bool:
 	return get_card(kind).has("upgrade")
 
-const ORDER := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon", "chicken", "fu", "honeycreeper", "zombie", "hedgehog", "lizard", "warren", "penny", "aphid", "ovomachine", "snowball", "laniakea", "femme", "troll", "obsidian", "wu", "neko", "gilgamesh", "frog", "phalanx", "wolves", "meerkats", "anthill", "goatrider", "valkyrie", "mantis", "elf", "archibald", "militia", "ballista", "brawler", "lich", "shrimp", "ammit", "beetle", "culverin", "mantisshrimp", "moose", "rodents", "drake", "nessie", "dolphin", "groupers", "scuba", "dominion_puissance", "dominion_armor"]
+const ORDER := ["hero", "snowman", "slate", "alchemist", "idol", "fireball", "firebolt", "dragon", "chicken", "fu", "honeycreeper", "zombie", "hedgehog", "lizard", "warren", "penny", "aphid", "ovomachine", "snowball", "laniakea", "femme", "troll", "obsidian", "wu", "neko", "gilgamesh", "frog", "phalanx", "wolves", "meerkats", "anthill", "goatrider", "valkyrie", "mantis", "elf", "archibald", "militia", "ballista", "brawler", "lich", "shrimp", "ammit", "beetle", "culverin", "mantisshrimp", "moose", "rodents", "drake", "nessie", "dolphin", "groupers", "scuba", "hallucigenia", "bugssassin", "rolypoly", "dominion_puissance", "dominion_armor"]
 
 
 ## The pool a run's card reward draws from: ORDER less `exclude` (the run passes
@@ -1349,6 +1406,18 @@ static func cost(kind: String) -> int:
 
 static func is_spell(kind: String) -> bool:
 	return String(get_card(kind)["type"]) == "spell"
+
+
+## A spell card that lands a troop (the Holy-Moly Roly-Poly, "tumble"): a
+## spell on its face, a troop on the board.
+static func lands_troop(kind: String) -> bool:
+	return get_card(kind).has("tumble")
+
+
+## A spell that is cast from a tower and lands as an effect: what bots, roles
+## and the deploy hints mean by "spell". Not one that lands a troop.
+static func casts_like_spell(kind: String) -> bool:
+	return is_spell(kind) and not lands_troop(kind)
 
 
 ## A card that fights up close: what puts the Shelled Nessie into melee under

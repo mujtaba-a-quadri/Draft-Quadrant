@@ -27,7 +27,7 @@ func setup(p_arena: Node, p_team: int, kind: String, at: Vector2, p_delay: float
 	z_index = 2
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	t += delta
 	if not raised and t >= delay - 0.0001:
 		raised = true

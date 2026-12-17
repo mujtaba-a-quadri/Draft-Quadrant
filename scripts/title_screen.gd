@@ -10,13 +10,13 @@ extends Control
 ## The game's name sits in a circle on the origin. A small EXIT chip in the
 ## bottom right corner, over the OPTIONS quadrant, quits to the desktop.
 ##
-## Launched with a match / dev flag (--match, --run, --botsim=, --scenario=,
+## Launched with a match / dev flag (--match, --run, --botsim=, --replay=, --scenario=,
 ## --shots=, --demo) it goes straight to the arena, so the bot sim and the dev
 ## scenarios start exactly as before.
 
 const ARENA_SCENE := "res://scenes/arena.tscn"
 const MAP_SCENE := "res://scenes/run_map.tscn"
-const SKIP_FLAGS := ["--match", "--run", "--botsim=", "--botsim3=", "--botsim3v2=", "--scenario=", "--shots=", "--demo"]
+const SKIP_FLAGS := ["--match", "--run", "--botsim=", "--botsim3=", "--botsim3v2=", "--replay=", "--scenario=", "--shots=", "--demo"]
 
 ## Graph paper: a minor line every CELL px, a major one every MAJOR cells.
 const CELL := 25.0

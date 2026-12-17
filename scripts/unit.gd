@@ -174,6 +174,44 @@ var wolf_lunge_t := 0.0
 ## true), and the picture timers for the ram, the chop and the wool puff
 var ram_cfg: Dictionary = {}
 var wool_cfg: Dictionary = {}
+## Hallucigenia: a melee blow on it is pricked back and the attacker stunned
+## (_thorns_hit). stand_pose 0..1 is it rearing up at a building and prick_t
+## the spines flaring: both picture only.
+var thorns_cfg: Dictionary = {}
+## Bugssassin: cloaked (untargetable) until his ambush from behind; then
+## `cloak_idle` counts the time since his last strike up to cloak.recloak.
+## cloak_fade (how far faded out) and ambush_t are picture only.
+var cloak_cfg: Dictionary = {}
+var cloaked := false
+## Untargetable but still reached by area effects (arena.area_victims): a
+## cloaked Bugssassin, a rolling Roly-Poly.
+var splashable := false
+## Holy-Moly Roly-Poly: rolls in curled up (tumble_s s into the roll, -1 when
+## not rolling), then fights; rolls once more at tumble.again_at HP. tumbling
+## keeps the crowd off it. tumble_spin and curl_pose are picture only.
+var tumble_cfg: Dictionary = {}
+var tumbling := false
+var tumble_s := -1.0
+var tumble_dir := Vector2.RIGHT
+var tumble_hit: Dictionary = {}
+var tumble_again_used := false
+var tumble_spin := 0.0
+var curl_pose := 0.0
+const CURL_TIME := 0.25
+var cloak_idle := 0.0
+var cloak_fade := 0.0
+var ambush_t := 0.0
+const CLOAK_FADE := 0.3
+const AMBUSH_SHOW := 0.35
+## How see-through a cloaked one is drawn: your own a ghost, the enemy's a shimmer.
+const CLOAK_ALPHA_OWN := 0.3
+const CLOAK_ALPHA_FOE := 0.1
+## Cloaked, he strikes only from more than 110 degrees off the way his target faces.
+const BEHIND_DOT := -0.34
+var stand_pose := 0.0
+var prick_t := 0.0
+const STAND_TIME := 0.35
+const PRICK_SHOW := 0.25
 var rammed: Dictionary = {}
 const RAM_SHOW := 0.35
 const CHOP_SHOW := 0.3
@@ -563,6 +601,15 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 	trail_cfg = d.get("trail", {})
 	ram_cfg = d.get("ram", {})
 	wool_cfg = d.get("wool", {})
+	thorns_cfg = d.get("thorns", {})
+	cloak_cfg = d.get("cloak", {})
+	if not cloak_cfg.is_empty():
+		# he lands cloaked
+		cloaked = true
+		untargetable = true
+		splashable = true
+		cloak_fade = 1.0
+	tumble_cfg = d.get("tumble", {})
 	base_dmg = dmg
 	base_interval = interval
 	beam = bool(d.get("beam", false))
@@ -593,6 +640,15 @@ func setup(k: String, tm: int, ar: Node2D) -> void:
 	dropping = true
 	state = S.IDLE if stationary else S.APPROACH
 	z_index = 5
+	if not tumble_cfg.is_empty():
+		# no drop: it comes in rolling, from the tile it was cast on
+		deploy_timer = 0.0
+		deploy_total = 0.0
+		# forward is one row nearer the enemy, in the board's own screen space
+		var ahead: Vector2 = arena.tile_center(1.0, 9.0) - arena.tile_center(1.0, 10.0)
+		tumble_dir = ahead.normalized() * (1.0 if team == 0 else -1.0)
+		curl_pose = 1.0
+		_start_tumble()
 
 
 func is_building() -> bool:
@@ -776,7 +832,7 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if dead:
 		if corpse_t > 0.0:
 			# the male mantis's body: out of the fight, it lies there and fades
@@ -806,6 +862,15 @@ func _physics_process(delta: float) -> void:
 		hurt_frames -= 1
 	if attack_stretch > 0.0:
 		attack_stretch = maxf(0.0, attack_stretch - delta)
+	if not thorns_cfg.is_empty():
+		# picture only: up on the back legs while it stands at its building
+		stand_pose = move_toward(stand_pose, 1.0 if state == S.ATTACK else 0.0, delta / STAND_TIME)
+		prick_t = maxf(0.0, prick_t - delta)
+	if not cloak_cfg.is_empty():
+		_tick_cloak(delta)
+	if not tumble_cfg.is_empty():
+		# picture only: curled up while it rolls, uncurling after
+		curl_pose = move_toward(curl_pose, 1.0 if tumbling else 0.0, delta / CURL_TIME)
 	flash = maxf(0.0, flash - delta * 5.0)
 	if poison > 0.0:
 		poison_timer -= delta
@@ -929,6 +994,11 @@ func _physics_process(delta: float) -> void:
 			arena.spawn_ripple(position)
 	if deploy_timer > 0.0:
 		deploy_timer = maxf(0.0, deploy_timer - delta)
+		_redraw_due = true
+		return
+	if tumbling:
+		# the roll owns the tick: no stun, shove or target while it lasts
+		_tick_tumble(delta)
 		_redraw_due = true
 		return
 
@@ -1157,6 +1227,10 @@ func _physics_process(delta: float) -> void:
 		_tick_staff(delta, gap)
 		_redraw_due = true
 		return
+	if not cloak_cfg.is_empty():
+		_tick_assassin(delta, gap)
+		_redraw_due = true
+		return
 	if not spray_cfg.is_empty():
 		_tick_spray(delta, gap)
 		_redraw_due = true
@@ -1223,7 +1297,7 @@ func _tick_charge(delta: float) -> void:
 		var to: Vector2 = target.position - position
 		if to.length() > 0.01:
 			ahead = to.normalized()
-	for e in arena.enemy_units(team):
+	for e in arena.area_units(team):
 		if not is_instance_valid(e) or e.dead or e.get("flying") == true or e.is_building():
 			continue
 		var id: int = e.get_instance_id()
@@ -1621,7 +1695,7 @@ func _spray_pulse() -> void:
 	_mark_attack()
 	var half: float = deg_to_rad(float(spray_cfg.get("arc_deg", 36.0))) * 0.5
 	var length: float = float(spray_cfg.get("length", 2.5))
-	for e in arena.enemy_entities(team):
+	for e in arena.area_victims(team):
 		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
 			continue
 		var to: Vector2 = e.position - position
@@ -2206,7 +2280,7 @@ func _cleave() -> void:
 	var primary: Node = target
 	var push: float = float(sword_cfg["push"])
 	var push_time: float = float(sword_cfg["push_time"])
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
 			continue
 		var off: Vector2 = e.position - position
@@ -2246,7 +2320,7 @@ func _reap() -> void:
 	swing_to = mid + half * turn
 	swing_t = SWING_SHOW
 	var primary: Node = target
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
 		if e.get("flying") == true and not hits_air:
@@ -2327,7 +2401,7 @@ func _slam() -> void:
 	var stun_s: float = float(sword_cfg["stun"])
 	slam_t = SLAM_SHOW
 	slam_len = line_t
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
 		if not (held and e == victim):
@@ -2383,7 +2457,7 @@ func _staff_poke() -> void:
 	var width: float = float(staff_cfg["poke_width"])
 	var primary: Node = target
 	var struck := 0
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
 			continue
 		if e != primary:
@@ -2410,7 +2484,7 @@ func _staff_sweep() -> void:
 	var mid: float = staff_dir.angle()
 	var primary: Node = target
 	var struck := 0
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
 			continue
 		if e != primary:
@@ -2645,7 +2719,7 @@ func _gravity_pulse() -> void:
 	var limit: float = float(gravity_cfg["max"]) + 0.5
 	var pull: float = float(gravity_cfg["pull"])
 	var pulled := 0
-	for e in arena.enemy_units(team).duplicate():
+	for e in arena.area_units(team).duplicate():
 		if not _pullable(e):
 			continue
 		var to: Vector2 = e.position - position
@@ -2917,6 +2991,185 @@ func _wool_hit(from: Vector2, attacker: Node) -> void:
 	attacker.apply_impulse(d.normalized(), float(wool_cfg["push"]), float(wool_cfg["push_time"]))
 
 
+## Bugssassin, every tick: seen, the count to cloaking again; cloaked, he
+## stays untargetable (a ride or a release that cleared it is put right).
+func _tick_cloak(delta: float) -> void:
+	if cloaked:
+		if not untargetable and not riding and not held:
+			untargetable = true
+			arena.roster_ver += 1
+	else:
+		cloak_idle += delta
+		if cloak_idle >= float(cloak_cfg["recloak"]):
+			_set_cloak(true)
+	# picture only: fading out and back in
+	cloak_fade = move_toward(cloak_fade, 1.0 if cloaked else 0.0, delta / CLOAK_FADE)
+	ambush_t = maxf(0.0, ambush_t - delta)
+	modulate.a = lerpf(1.0, CLOAK_ALPHA_OWN if team == 0 else CLOAK_ALPHA_FOE, cloak_fade)
+
+
+func _set_cloak(on: bool) -> void:
+	cloaked = on
+	splashable = on
+	cloak_idle = 0.0
+	if not riding and not held:
+		untargetable = on
+	arena.roster_ver += 1
+
+
+## Holy-Moly Roly-Poly: curl up for a roll. Untargetable, but splash finds it.
+func _start_tumble() -> void:
+	tumbling = true
+	tumble_s = 0.0
+	tumble_hit = {}
+	untargetable = true
+	splashable = true
+	stunned = 0.0
+	target = null
+	state = S.APPROACH
+	if arena != null:
+		arena.roster_ver += 1
+
+
+## One tick of the roll: tumble.distance tiles forward over tumble.time s
+## (the ground's own rules hold it back), battering and stunning everything
+## within tumble.radius, once each; then it uncurls.
+func _tick_tumble(delta: float) -> void:
+	var spd: float = float(tumble_cfg["distance"]) * float(arena.TILE) / maxf(0.05, float(tumble_cfg["time"]))
+	var old := position
+	position += tumble_dir * spd * delta
+	_gate_step(old)
+	moved_this_frame = true
+	move_dir = tumble_dir
+	# picture only: how far round the ball has turned
+	tumble_spin += spd * delta / maxf(1.0, radius_t * float(arena.TILE))
+	_tumble_hits()
+	tumble_s += delta
+	if tumble_s >= float(tumble_cfg["time"]):
+		_end_tumble()
+
+
+func _tumble_hits() -> void:
+	var r := float(tumble_cfg["radius"])
+	for e in arena.area_victims(team).duplicate():
+		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
+			continue
+		var id: int = e.get_instance_id()
+		if tumble_hit.has(id):
+			continue
+		if arena.tiles_between(position, e.position) > r + float(e.get_radius_t()) * 0.5:
+			continue
+		tumble_hit[id] = true
+		arena.deal_damage(e, _as_upgraded(float(tumble_cfg["dmg"])), position, self)
+		if is_instance_valid(e) and not e.dead and not e.is_tower() and e.get("stunned") != null:
+			e.stunned = maxf(float(e.stunned), float(tumble_cfg["stun"]))
+
+
+func _end_tumble() -> void:
+	tumbling = false
+	tumble_s = -1.0
+	untargetable = false
+	splashable = false
+	atk_cd = 0.0
+	arena.roster_ver += 1
+
+
+## A threshold drawn as a tick on the HP bar (Wu's rage has its own): where
+## the dragon's chains burst, the alchemist turns, the Roly-Poly rolls again.
+## -1 for none (or once it has happened).
+func hp_mark() -> float:
+	if kind == "dragon" and not flying:
+		return 0.5
+	if kind == "alchemist" and not phase2:
+		return 0.5
+	if not tumble_cfg.is_empty() and not tumble_again_used:
+		return float(tumble_cfg["again_at"])
+	return -1.0
+
+
+## The way `t` faces: at its own target, else the way it moves, else its side.
+func _facing_of(t: Node) -> Vector2:
+	var tt = t.get("target")
+	if tt != null and is_instance_valid(tt):
+		var d: Vector2 = tt.position - t.position
+		if d.length() > 1.0:
+			return d.normalized()
+	var md = t.get("move_dir")
+	if md is Vector2 and (md as Vector2).length() > 0.01:
+		return (md as Vector2).normalized()
+	var f = t.get("facing")
+	return Vector2(float(f) if f != null and absf(float(f)) > 0.01 else 1.0, 0.0)
+
+
+## Bugssassin with a target. Seen, he fights like anyone. Cloaked, he works
+## round behind it (by its side if he is in front) and strikes only from more
+## than 110 degrees off the way it faces: the ambush.
+func _tick_assassin(delta: float, gap: float) -> void:
+	if not cloaked:
+		if gap <= reach:
+			state = S.ATTACK
+			_attack()
+		else:
+			state = S.APPROACH
+			_move(delta)
+		return
+	var fwd := _facing_of(target)
+	var to_me: Vector2 = position - target.position
+	var behind: bool = to_me.length() > 0.01 and to_me.normalized().dot(fwd) <= BEHIND_DOT
+	if behind and gap <= reach:
+		state = S.ATTACK
+		if atk_cd <= 0.0:
+			_ambush()
+		return
+	state = S.APPROACH
+	var ring: float = (radius_t + float(target.get_radius_t()) + 0.3) * float(arena.TILE)
+	var goal: Vector2 = target.position - fwd * ring
+	if to_me.dot(fwd) > -ring * 0.5:
+		# not round the back yet: past its side first, never through it
+		var side := Vector2(-fwd.y, fwd.x)
+		if to_me.dot(side) < 0.0:
+			side = -side
+		goal = target.position + side * ring - fwd * ring * 0.5
+	_move(delta, goal)
+
+
+## Out of the cloak: dmg x first_mult from behind, and now he can be seen.
+func _ambush() -> void:
+	_face(target)
+	_mark_attack()
+	atk_cd = interval
+	ambush_t = AMBUSH_SHOW
+	_set_cloak(false)
+	var hit: float = dmg * float(cloak_cfg["first_mult"])
+	arena.reserve_damage(get_instance_id(), target, hit)
+	arena.deal_damage(target, hit, position, self)
+	arena.release_reservation(get_instance_id())
+
+
+## Hallucigenia's spines: a melee blow on it (the attacker's own body, less
+## than thorns.melee reach, as the wool) is pricked back and the attacker
+## stunned. Even the blow that kills it is, like the hedgehog's quills. The
+## guard stops the prick setting off another thorny thing's reply.
+func _thorns_hit(from: Vector2, attacker: Node) -> void:
+	if arena.damage_guard != 0:
+		return
+	if attacker == null or not is_instance_valid(attacker) or attacker == self or not (attacker is DDUnit):
+		return
+	if attacker.dead or attacker.is_tower() or attacker.is_building():
+		return
+	if from.distance_to(attacker.position) > 1.0:
+		# a projectile or a thrown spear: hit from range
+		return
+	if float(attacker.reach) >= float(thorns_cfg["melee"]):
+		return
+	prick_t = PRICK_SHOW
+	arena.damage_guard += 1
+	arena.deal_damage(attacker, _as_upgraded(float(thorns_cfg["dmg"])), position, self)
+	arena.damage_guard = maxi(0, arena.damage_guard - 1)
+	if is_instance_valid(attacker) and not attacker.dead:
+		attacker.stunned = maxf(float(attacker.stunned), float(thorns_cfg["stun"]))
+
+
 ## The hedgehog's reach attack: ball up, quills out at everything inside thorn
 ## reach, and a short shove — short enough that nothing leaves the thorns, which
 ## is where the reflection happens. It never opens up again on its own; that is
@@ -2929,7 +3182,7 @@ func _curl() -> void:
 	var burst := _as_upgraded(float(curl_cfg["burst_dmg"]))
 	var tr := float(curl_cfg["thorn_range"])
 	var push := float(curl_cfg["push"])
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
 		# the hedgehog never picks a fight in the air: the burst is a ground shove
@@ -3064,6 +3317,7 @@ func lose_head(seconds: float) -> void:
 
 
 func _mark_attack() -> void:
+	cloak_idle = 0.0
 	if target == null or not is_instance_valid(target):
 		return
 	attack_dir = (target.position - position)
@@ -3567,7 +3821,7 @@ func _frog_burst() -> void:
 	# for --scenario=frog: where the last burst went off
 	arena.set_meta("frog_burst", position)
 	var r: float = float(frog_cfg["burst"])
-	for e in arena.enemy_entities(team):
+	for e in arena.area_victims(team):
 		if not is_instance_valid(e) or e.dead or e.get("flying") == true:
 			continue
 		if not e.has_method("add_poison"):
@@ -3910,7 +4164,7 @@ func _tick_ant(delta: float) -> void:
 func _ant_marked_foe() -> Node:
 	if arena.ant_marks.is_empty():
 		return null
-	var now: int = Engine.get_physics_frames()
+	var now: int = int(arena.sim_frame)
 	var best: Node = null
 	var best_d := INF
 	for k in arena.ant_marks.keys():
@@ -4128,12 +4382,19 @@ func apply_damage(taken: float, from: Vector2 = Vector2.ZERO, attacker: Node = n
 		_guard_hit(from, attacker)
 	if not wool_cfg.is_empty() and hp > 0.0:
 		_wool_hit(from, attacker)
+	if not thorns_cfg.is_empty():
+		_thorns_hit(from, attacker)
 	if not kick_cfg.is_empty() and hp > 0.0:
 		_kick_check(from, attacker)
 	if not staff_cfg.is_empty() and not rage_used and hp > 0.0 and hp < max_hp * float(staff_cfg["rage_hp"]):
 		_enter_rage()
 	if kind == "alchemist" and not phase2 and hp > 0.0 and hp <= max_hp * 0.5:
 		_enter_phase2()
+	if not tumble_cfg.is_empty() and not tumble_again_used and not tumbling and hp > 0.0 \
+			and hp <= max_hp * float(tumble_cfg["again_at"]):
+		# at half HP it curls up and rolls on again
+		tumble_again_used = true
+		_start_tumble()
 	if hp <= 0.0:
 		_die()
 	return taken
@@ -4147,6 +4408,10 @@ func can_board() -> bool:
 	if dead or riding or boarding or ferry != null or age < board_after:
 		return false
 	if is_building() or flying or airborne or phase2 or bool(DDCard.get_card(kind).get("swims", false)):
+		return false
+	# the Bugssassin stalks on foot: on a back he could never get behind anything;
+	# the Roly-Poly is a giant ball
+	if not cloak_cfg.is_empty() or not tumble_cfg.is_empty():
 		return false
 	if held or untargetable or dropping or deploy_timer > 0.0 or stunned > 0.0 or knock_time > 0.0:
 		return false
@@ -4388,9 +4653,9 @@ func _die() -> void:
 				and last_attacker.get("dead") != true \
 				and last_attacker.has_method("is_tower") and not last_attacker.is_tower() \
 				and last_attacker.get("team") != null and int(last_attacker.get("team")) != team:
-			var ticks := int(float(trail_cfg.get("mark_time", 10.0)) * float(Engine.physics_ticks_per_second))
+			var ticks := int(float(trail_cfg.get("mark_time", 10.0)) * float(DDMatchSim.TICKS_PER_SECOND))
 			arena.ant_marks["%d:%d" % [team, last_attacker.get_instance_id()]] = {
-				"node": last_attacker, "team": team, "until": Engine.get_physics_frames() + ticks}
+				"node": last_attacker, "team": team, "until": int(arena.sim_frame) + ticks}
 	# death blast (snowman): damage + slow around the corpse
 	var da: Dictionary = DDCard.get_card(kind).get("death_aoe", {})
 	if not da.is_empty():
@@ -4720,6 +4985,23 @@ func _draw() -> void:
 			air = clampf(breach_t / float(charge_cfg["breach"]["time"]), 0.0, 1.0)
 		DDArt.dolphin(self, px * 1.25, facing, clock, {"swim": moved_this_frame, "charge": charge_pose,
 			"air": air, "ram": attack_stretch / ATTACK_STRETCH}, ink)
+	elif kind == "rolypoly":
+		# picture only: a ball spinning along while it rolls, uncurling after;
+		# a headbutt on each hit
+		DDArt.roly_poly(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame and not tumbling,
+			"curl": curl_pose, "spin": tumble_spin * (1.0 if team == 0 else -1.0), "trail": -tumble_dir,
+			"strike": attack_stretch / ATTACK_STRETCH}, ink)
+	elif kind == "bugssassin":
+		# picture only: the blades on each strike, a wider sweep out of the cloak;
+		# see-through while cloaked comes from modulate (_tick_cloak)
+		DDArt.bugssassin(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"strike": attack_stretch / ATTACK_STRETCH, "ambush": ambush_t / AMBUSH_SHOW, "cloak": cloak_fade}, ink)
+	elif kind == "hallucigenia":
+		# picture only: a few legs a side step at a time; up on the back legs
+		# at the building, the chin tentacles tickling on each hit
+		DDArt.hallucigenia(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"stand": stand_pose, "tickle": attack_stretch / ATTACK_STRETCH, "prick": prick_t / PRICK_SHOW,
+			"seed": get_instance_id()}, ink)
 	elif kind == "scuba":
 		# picture only: flat out and finning in water, flapping along on land;
 		# the gun is empty until the spear is all the way back
@@ -4997,7 +5279,7 @@ func _draw() -> void:
 			var a := clock * 4.0 + float(i) * TAU / 3.0
 			draw_circle(Vector2(cos(a), sin(a)) * px * 0.9 + Vector2(0, -px - 16.0 - lift), 3.0, Color(1.0, 0.9, 0.35))
 	# in Ammit's grab (swallowed) it is a meal, not a fighter: no bars over it
-	if (hp < max_hp or hp > max_hp or not staff_cfg.is_empty() or rage_t > 0.0) and not swallowed:
+	if (hp < max_hp or hp > max_hp or not staff_cfg.is_empty() or rage_t > 0.0 or hp_mark() >= 0.0) and not swallowed:
 		var w: float = px * 2.2
 		# under the feet (a flyer's, up in the air with it)
 		var y2: float = px * 1.1 + 2.0 - lift
@@ -5013,6 +5295,10 @@ func _draw() -> void:
 			draw_rect(Rect2(w * 0.5 - 1.0, y2 + 1.0, over + 1.0, 3.0), col2.lightened(0.6), true)
 		if not staff_cfg.is_empty():
 			_draw_rage_bars(w, y2)
+		elif hp_mark() >= 0.0:
+			# the threshold, as Wu's: a tick in the opponent's colour
+			var mark_x: float = -w * 0.5 + 1.0 + (w - 2.0) * hp_mark()
+			draw_line(Vector2(mark_x, y2 - 2.0), Vector2(mark_x, y2 + 7.0), arena.team_color(1 - int(team)), 2.0)
 		elif rage_t > 0.0 and not devour_cfg.is_empty():
 			# her rage: a red line under the bar, draining with the time left
 			draw_rect(Rect2(-w * 0.5, y2 + 6.0, w * rage_t / float(devour_cfg["rage_time"]), 1.5),

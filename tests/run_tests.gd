@@ -52,6 +52,8 @@ var catcher := ErrorCatcher.new()
 
 func _ready() -> void:
 	OS.add_logger(catcher)
+	# test matches leave no replays behind in user://replays
+	DDMatchSim.autosave = false
 	_run_all.call_deferred()
 
 

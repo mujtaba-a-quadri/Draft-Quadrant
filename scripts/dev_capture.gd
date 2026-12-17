@@ -607,7 +607,7 @@ func _process(delta: float) -> void:
 			for i in 3:
 				var u = arena.spawn_troop("frog", 0, arena.tile_center(9.5, 21.5), true)
 				u.deploy_timer = 0.0
-				u.set_physics_process(false)
+				u.set_meta("sim_frozen", true)
 				u.position = arena.tile_center(9.5, 14.5 + 5.0 * float(i))
 				u.scale = Vector2(5.0, 5.0)
 				u.z_index = 30
@@ -644,7 +644,7 @@ func _process(delta: float) -> void:
 				var k := "gilgamesh" if i < 2 else "enkidu"
 				var u = arena.spawn_troop(k, 0, arena.tile_center(9.5, 21.5), true)
 				u.deploy_timer = 0.0
-				u.set_physics_process(false)
+				u.set_meta("sim_frozen", true)
 				u.position = arena.tile_center(9.5, 13.5 + 4.5 * float(i))
 				u.scale = Vector2(4.0, 4.0)
 				u.z_index = 30
@@ -662,7 +662,7 @@ func _process(delta: float) -> void:
 				var k := "ratbones" if i == 3 else "neko"
 				var u = arena.spawn_troop(k, 0, arena.tile_center(9.5, 21.5), true)
 				u.deploy_timer = 0.0
-				u.set_physics_process(false)
+				u.set_meta("sim_frozen", true)
 				u.position = arena.tile_center(9.5, 13.5 + 4.5 * float(i))
 				u.scale = Vector2(5.0, 5.0) if i == 3 else Vector2(4.0, 4.0)
 				u.z_index = 30
@@ -679,7 +679,7 @@ func _process(delta: float) -> void:
 			for i in 4:
 				var u = arena.spawn_troop("wu", 0, arena.tile_center(9.5, 21.5), true)
 				u.deploy_timer = 0.0
-				u.set_physics_process(false)
+				u.set_meta("sim_frozen", true)
 				u.position = arena.tile_center(9.5, 13.0 + 4.5 * float(i))
 				u.scale = Vector2(4.0, 4.0)
 				u.z_index = 30
@@ -2189,7 +2189,7 @@ func _frog_steps() -> void:
 			d.hp = 999.0
 			d.max_hp = 999.0
 			# frozen, so body collision cannot push the pair apart before the burst
-			d.set_physics_process(false)
+			d.set_meta("sim_frozen", true)
 		print("[frog] dummies 3.0 ahead: one, one touching it (0.92 beside), one 1.5 off the other way")
 	if is_instance_valid(frog) and not frog.dead and frog.frog_leaping and frog.frog_leap_t <= 0.02 and not frog_dummies.is_empty():
 		print("[frog] t%.2f leaps at dummy %d; centre distances to dummies %s" % [elapsed,

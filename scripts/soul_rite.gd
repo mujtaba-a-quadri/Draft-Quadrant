@@ -104,7 +104,7 @@ func _leave_at(i: int) -> float:
 	return STAGGER * float(i) / float(slots.size() - 1)
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	t += delta
 	var rise_at := FLY + HOLD
 	if not raised and t >= rise_at - 0.0001:

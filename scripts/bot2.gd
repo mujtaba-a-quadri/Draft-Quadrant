@@ -195,7 +195,7 @@ func _threat_value(e: Node) -> float:
 
 func _anchors(kind: String) -> Array:
 	var out: Array = []
-	var spell := DDCard.is_spell(kind)
+	var spell := DDCard.casts_like_spell(kind)
 	var intent: Array = []
 	match state:
 		St.DEFEND:
@@ -250,7 +250,7 @@ func _score(kind: String, pos: Vector2) -> float:
 	var data: Dictionary = DDCard.get_card(kind)
 	var cost := float(data["cost"])
 	var pressed := state == St.DEFEND
-	if DDCard.is_spell(kind):
+	if DDCard.casts_like_spell(kind):
 		return _score_spell(kind, pos, data)
 	var s := 0.0
 	for t in threats:
@@ -278,7 +278,7 @@ func _score(kind: String, pos: Vector2) -> float:
 		# measured — it made v2 push into nothing and drop from +360 to −96 HP
 		# average, so the push term above is deliberately the only one.
 	# do not walk something squishy into tower fire for nothing
-	if not pressed and not DDCard.is_spell(kind):
+	if not pressed and not DDCard.casts_like_spell(kind):
 		var tank: bool = (DDBotMatrix.roles_of(kind) as Array).has("tank")
 		if not tank:
 			for tw in arena.towers:

@@ -383,6 +383,9 @@ func test_every_ground_troop_can_ride_and_fight(t) -> void:
 			continue
 		if bool(d.get("stationary", false)) or k in ["spider", "kraken", "krakenarm", "shiesty", "tentacle", "boulder"]:
 			continue
+		# he never rides (unit.can_board): cloaked, he only strikes from behind
+		if d.has("cloak"):
+			continue
 		await t.restart()
 		_board(t)
 		var n: Node = _land(t, "nessie", 0, 3, 20)
@@ -442,7 +445,10 @@ func test_penny_leaps_off_to_dodge(t) -> void:
 func test_alchemist_turning_gets_off(t) -> void:
 	_board(t)
 	var pair: Array = await _ridden(t, "alchemist")
-	pair[0].take_damage(50.0, pair[0].position)
+	# a hit on her passes to the rider: 60 % of his max HP puts him under half,
+	# whatever his HP is tuned to
+	var hit: float = float(pair[1].max_hp) * 0.6
+	pair[0].take_damage(hit, pair[0].position)
 	t.check("off", not bool(pair[1].riding) and not bool(pair[1].untargetable))
 	t.equal("and theirs", int(pair[1].team), 1)
 

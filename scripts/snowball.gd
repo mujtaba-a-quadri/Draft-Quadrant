@@ -96,7 +96,7 @@ func _in_lane(u: Node, x_reach_t: float) -> bool:
 	return absf(u.position.x - position.x) <= x_reach_t * float(area.TILE) + r
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if done:
 		return
 	clock += delta
@@ -126,7 +126,7 @@ func _physics_process(delta: float) -> void:
 
 ## Anything it rolls over: damage scaled by height, and a shove to match.
 func _sweep() -> void:
-	for u in area.enemy_units(team):
+	for u in area.area_units(team):
 		if not _in_lane(u, 0.9):
 			continue
 		var key: int = u.get_instance_id()
@@ -155,7 +155,7 @@ func _burst() -> void:
 	# behind it as far as its own size; ahead of it burst_ahead tiles past its
 	# front, where the roll's shove has thrown what it hit
 	var half_t: float = height_t * 0.5
-	for u in area.enemy_units(team).duplicate():
+	for u in area.area_units(team).duplicate():
 		if not is_instance_valid(u) or u.dead:
 			continue
 		var r: float = float(u.get_radius_t()) * float(area.TILE)

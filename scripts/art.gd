@@ -129,6 +129,13 @@ static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: f
 			grouper(ci, r, facing, t, {}, ink_col)
 		"scuba":
 			scuba(ci, r * 0.95, facing, t, {}, ink_col)
+		"bugssassin":
+			bugssassin(ci, r, facing, t, {}, ink_col)
+		"rolypoly":
+			roly_poly(ci, r, facing, t, {}, ink_col)
+		"hallucigenia":
+			# long and low: a size up so it fills the card's art box
+			hallucigenia(ci, r * 1.15, facing, t, {}, ink_col)
 		"dolphin":
 			# mid-jump, as it is known
 			dolphin(ci, r * 0.95, facing, t, {"air": 0.28, "charge": 1.0}, ink_col)
@@ -3377,6 +3384,356 @@ static func gun_spear(ci: CanvasItem, tip: Vector2, ang: float) -> void:
 		Color(0.92, 0.94, 0.97))
 
 
+## The Holy-Moly Roly-Poly, side view: a giant pill bug, a dome of seven
+## overlapping slate plates with pale rims, a small head with bent antennae,
+## two tail prongs, seven pairs of short legs, and a golden halo over it.
+## pose: "walk"; "curl" 0..1 (curled into a plated ball past halfway);
+## "spin" (radians the ball has turned, rolling); "trail" (screen direction
+## behind it, for the streaks); "strike" 1..0 (a headbutt).
+static func roly_poly(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var walk: bool = bool(pose.get("walk", false))
+	var curl: float = clampf(float(pose.get("curl", 0.0)), 0.0, 1.0)
+	var spin: float = float(pose.get("spin", 0.0))
+	var strike: float = clampf(float(pose.get("strike", 0.0)), 0.0, 1.0)
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var plate := Color(0.5, 0.55, 0.63)
+	var plate_dark := Color(0.36, 0.4, 0.48)
+	var rim := Color(0.74, 0.78, 0.84)
+	var leg := Color(0.27, 0.27, 0.32)
+	var gold := Color(1.0, 0.84, 0.3)
+	var halo_y := -0.95
+	if curl >= 0.5:
+		# curled: a plated ball, its bands turning as it rolls
+		var br: float = r * 0.68
+		var c: Vector2 = P.call(0.0, 0.72 - 0.68)
+		circle(ci, c, br, plate)
+		# the plates as bands straight across the ball, turning with it
+		var n := Vector2(cos(spin), sin(spin))
+		var along := Vector2(-n.y, n.x)
+		for k in 7:
+			var d: float = -0.84 + 0.28 * float(k)
+			var half: float = sqrt(maxf(0.0, 1.0 - d * d)) * br * 0.97
+			var mid: Vector2 = c + n * d * br
+			ci.draw_line(mid - along * half, mid + along * half, plate_dark, maxf(1.2, r * 0.05), true)
+			ci.draw_line(mid - along * half * 0.8 + n * r * 0.04, mid + along * half * 0.8 + n * r * 0.04, rim, maxf(1.0, r * 0.03), true)
+		# rolling: streaks behind it ("trail": the screen direction behind it;
+		# the card art, with none, trails off to the left)
+		var back: Vector2 = pose.get("trail", Vector2(-f, 0.0))
+		var side := Vector2(-back.y, back.x)
+		for k in 3:
+			var o: Vector2 = c + side * br * (float(k) - 1.0) * 0.5 + back * br * 1.08
+			ci.draw_line(o, o + back * r * (0.4 - 0.1 * absf(float(k) - 1.0)), Color(1, 1, 1, 0.45), maxf(1.0, r * 0.04), true)
+		halo_y = -0.82
+	else:
+		var lunge: float = 0.12 * strike
+		var bob: float = sin(t * 14.0) * 0.015 if walk else 0.0
+		# seven pairs of short legs, pattering
+		for i in 7:
+			var x: float = -0.62 + 0.2 * float(i) + lunge
+			var ph: float = sin(t * 16.0 + float(i) * 1.3) * (0.05 if walk else 0.0)
+			ci.draw_line(P.call(x, 0.42), P.call(x + 0.06 + ph, 0.72), leg, maxf(1.2, r * 0.05), true)
+		# tail prongs
+		ci.draw_line(P.call(-0.78 + lunge, 0.4), P.call(-0.98 + lunge, 0.55), plate_dark, maxf(1.4, r * 0.07), true)
+		ci.draw_line(P.call(-0.74 + lunge, 0.42), P.call(-0.9 + lunge, 0.62), plate_dark, maxf(1.4, r * 0.06), true)
+		# the dome: a body outline, then the plates over it back to front
+		var dome := PackedVector2Array()
+		for i in 21:
+			var a: float = PI + PI * float(i) / 20.0
+			dome.append(P.call(cos(a) * 0.85 + lunge, 0.45 + sin(a) * 0.62 + bob))
+		poly(ci, dome, plate)
+		for i in 7:
+			var x0: float = -0.8 + 0.23 * float(i) + lunge
+			var u: float = clampf((x0 - lunge) / 0.85, -1.0, 1.0)
+			var top: float = 0.45 - 0.62 * sqrt(1.0 - u * u) + bob
+			ci.draw_line(P.call(x0, top + 0.02), P.call(x0 + 0.02, 0.44), plate_dark, maxf(1.2, r * 0.05), true)
+			ci.draw_line(P.call(x0 - 0.08, top + 0.05), P.call(x0 + 0.06, top + 0.01), rim, maxf(1.0, r * 0.045), true)
+		# the head, tucked under the front plate, and its bent antennae
+		var hc: Vector2 = P.call(0.86 + lunge, 0.36 + bob)
+		ellipse(ci, hc, r * 0.15, r * 0.12, plate_dark)
+		ci.draw_circle(hc + P.call(0.06, -0.03), maxf(1.0, r * 0.03), Color(0.08, 0.08, 0.1))
+		for k in 2:
+			var s2: float = 0.08 * float(k)
+			ci.draw_polyline(PackedVector2Array([hc + P.call(0.08, -0.06), hc + P.call(0.3 - s2, -0.2 - s2),
+				hc + P.call(0.42 - s2, 0.02)]), leg, maxf(1.0, r * 0.035), true)
+		halo_y = -0.4 + bob
+	# the halo: it is holy, and moly
+	var hy: float = halo_y + sin(t * 2.0) * 0.03
+	var hcx: Vector2 = P.call(0.1, hy)
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a2: float = TAU * float(i) / 24.0
+		pts.append(hcx + Vector2(cos(a2) * r * 0.32, sin(a2) * r * 0.09))
+	ci.draw_polyline(pts, Color(1.0, 0.95, 0.6, 0.5), maxf(2.0, r * 0.09), true)
+	ci.draw_polyline(pts, gold, maxf(1.4, r * 0.05), true)
+	ink = keep
+
+
+## The Bugssassin, side view: a hunched insect in dark chitin on two
+## digitigrade legs, a maroon hooded cloak over his back with a ragged hem,
+## amber eyes under the hood, swept-back antennae, thin wings out of the
+## cloak, and two long pale blades for forearms.
+## pose: "walk"; "strike" 1..0 after a hit (the blades come down);
+## "ambush" 1..0 (the strike out of the cloak, a wider sweep); "cloak" 0..1
+## (a shimmer along his outline; the fading itself is the unit's modulate).
+static func bugssassin(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var walk: bool = bool(pose.get("walk", false))
+	var strike: float = clampf(float(pose.get("strike", 0.0)), 0.0, 1.0)
+	var ambush: float = clampf(float(pose.get("ambush", 0.0)), 0.0, 1.0)
+	var cloak: float = clampf(float(pose.get("cloak", 0.0)), 0.0, 1.0)
+	var P := func(x: float, y: float) -> Vector2: return Vector2(x * f * r, y * r)
+	var chitin := Color(0.16, 0.12, 0.2)
+	var chitin_hi := Color(0.3, 0.24, 0.36)
+	var maroon := Color(0.47, 0.09, 0.14)
+	var maroon_dark := Color(0.3, 0.05, 0.09)
+	var blade := Color(0.86, 0.82, 0.9)
+	var blade_edge := Color(0.62, 0.55, 0.7)
+	var eye := Color(1.0, 0.76, 0.22)
+	var wing := Color(0.86, 0.92, 0.98, 0.55)
+	var step: float = sin(t * 10.0) if walk else 0.0
+	var bob: float = absf(step) * -0.03
+	# the blades: up and back while he stalks, down on a strike, wider out of the cloak
+	var swing: float = maxf(strike, ambush)
+	var reach_out: float = 0.15 * ambush
+	# the far leg and blade first, darker
+	var leg := func(phase: float, col: Color) -> void:
+		var hip: Vector2 = P.call(-0.08, 0.28 + bob)
+		var knee: Vector2 = P.call(0.16 + phase * 0.1, 0.55)
+		var ankle: Vector2 = P.call(-0.06 + phase * 0.12, 0.8)
+		var foot: Vector2 = P.call(0.14 + phase * 0.16, 0.95 - maxf(0.0, phase) * 0.06)
+		ci.draw_polyline(PackedVector2Array([hip, knee, ankle, foot]), ink, r * 0.13 + 2.4, true)
+		ci.draw_polyline(PackedVector2Array([hip, knee, ankle, foot]), col, r * 0.13, true)
+		ci.draw_line(foot, foot + P.call(0.1, 0.02), col, maxf(1.0, r * 0.05), true)
+	var arm := func(dx: float, col: Color, edge: Color) -> void:
+		var shoulder: Vector2 = P.call(0.18 + dx, -0.18 + bob)
+		var elbow: Vector2 = P.call(0.36 + dx + reach_out, lerpf(-0.42, 0.02, swing) + bob)
+		# the blade: from the elbow, up over the head walking, down and out on a strike
+		var tip_up: Vector2 = Vector2(0.92 + dx, -0.72)
+		var tip_down: Vector2 = Vector2(1.05 + dx + reach_out * 2.0, 0.45)
+		var tip: Vector2 = P.call(lerpf(tip_up.x, tip_down.x, swing), lerpf(tip_up.y, tip_down.y, swing) + bob)
+		ci.draw_line(shoulder, elbow, ink, r * 0.11 + 2.4, true)
+		ci.draw_line(shoulder, elbow, chitin, r * 0.11, true)
+		var along: Vector2 = tip - elbow
+		var n: Vector2 = along.orthogonal().normalized() * r * 0.09
+		var belly: Vector2 = elbow.lerp(tip, 0.45) + n * 1.6
+		poly(ci, PackedVector2Array([elbow + n * 0.6, belly, tip, elbow.lerp(tip, 0.5) - n * 0.2, elbow - n * 0.6]), col, 1.6)
+		ci.draw_line(elbow.lerp(tip, 0.15) + n * 0.7, elbow.lerp(tip, 0.85) + n * 0.5, edge, maxf(1.0, r * 0.035), true)
+	leg.call(-step, chitin)
+	arm.call(-0.12, blade_edge, chitin_hi)
+	# wings, thin and pale, out from under the cloak
+	for w in [[-0.68, -0.78], [-0.86, -0.5]]:
+		var root: Vector2 = P.call(-0.12, -0.25 + bob)
+		var wt: Vector2 = P.call(float(w[0]), float(w[1]) + bob + sin(t * 2.0) * 0.02)
+		var wn: Vector2 = (wt - root).orthogonal().normalized() * r * 0.1
+		ci.draw_colored_polygon(PackedVector2Array([root, root.lerp(wt, 0.5) + wn, wt, root.lerp(wt, 0.5) - wn * 0.4]), wing)
+	# the body under the cloak: abdomen behind, thorax hunched forward
+	ellipse(ci, P.call(-0.3, 0.12 + bob), r * 0.26, r * 0.2, chitin)
+	ellipse(ci, P.call(0.05, -0.08 + bob), r * 0.26, r * 0.3, chitin)
+	# the cloak: hood over the head, falling over the back to a ragged hem
+	var sway: float = sin(t * 3.0) * 0.04 + (0.06 if walk else 0.0)
+	var cl := PackedVector2Array([
+		P.call(0.38, -0.5 + bob), P.call(0.22, -0.72 + bob), P.call(-0.02, -0.66 + bob),
+		P.call(-0.3, -0.38 + bob), P.call(-0.58 - sway, 0.0), P.call(-0.74 - sway, 0.42),
+		P.call(-0.6 - sway, 0.36), P.call(-0.56 - sway, 0.52), P.call(-0.42 - sway * 0.6, 0.42),
+		P.call(-0.36, 0.56), P.call(-0.22, 0.4), P.call(-0.08, 0.3 + bob),
+		P.call(0.06, 0.04 + bob), P.call(0.2, -0.24 + bob),
+	])
+	poly(ci, cl, maroon)
+	# its folds
+	ci.draw_line(P.call(-0.1, -0.5 + bob), P.call(-0.5 - sway, 0.3), maroon_dark, maxf(1.0, r * 0.05), true)
+	ci.draw_line(P.call(0.02, -0.4 + bob), P.call(-0.26, 0.36), maroon_dark, maxf(1.0, r * 0.04), true)
+	# the face in the hood's shadow: chitin, mandibles, amber eyes
+	var hood := PackedVector2Array([P.call(0.36, -0.5 + bob), P.call(0.42, -0.3 + bob), P.call(0.3, -0.16 + bob), P.call(0.16, -0.24 + bob), P.call(0.18, -0.5 + bob)])
+	ci.draw_colored_polygon(hood, maroon_dark)
+	poly(ci, PackedVector2Array([P.call(0.26, -0.42 + bob), P.call(0.46, -0.3 + bob), P.call(0.4, -0.18 + bob), P.call(0.24, -0.22 + bob)]), chitin, 1.4)
+	ci.draw_line(P.call(0.42, -0.22 + bob), P.call(0.5, -0.12 + bob), chitin_hi, maxf(1.0, r * 0.04), true)
+	ci.draw_line(P.call(0.36, -0.2 + bob), P.call(0.42, -0.08 + bob), chitin_hi, maxf(1.0, r * 0.04), true)
+	ci.draw_circle(P.call(0.35, -0.33 + bob), maxf(1.4, r * 0.05), eye)
+	ci.draw_circle(P.call(0.42, -0.31 + bob), maxf(1.0, r * 0.035), eye)
+	# antennae out of the hood, swept back
+	var aw: float = sin(t * 2.4) * 0.04
+	for a in [[-0.15, -1.05], [-0.3, -0.92]]:
+		ci.draw_polyline(PackedVector2Array([P.call(0.24, -0.62 + bob), P.call(0.1, -0.92 + bob + aw),
+			P.call(float(a[0]), float(a[1]) + bob - aw)]), chitin_hi, maxf(1.0, r * 0.03), true)
+	# the near leg and blade over it all
+	leg.call(step, chitin_hi)
+	arm.call(0.0, blade, blade_edge)
+	# cloaked: a shimmer along his outline
+	if cloak > 0.01:
+		for i in 6:
+			var a2: float = t * 2.5 + float(i) * TAU / 6.0
+			var c0: Vector2 = P.call(cos(a2) * 0.55 - 0.1, sin(a2) * 0.75 - 0.05)
+			ci.draw_line(c0, c0 + P.call(0.08, -0.12), Color(0.9, 0.95, 1.0, 0.6 * cloak), maxf(1.0, r * 0.03), true)
+	ink = keep
+
+
+## Hallucigenia, side view after the reconstructions: a soft pink tube of a
+## body on seven pairs of clawed legs, seven pairs of tall spines along its
+## back, a small round head with two eyes and a ring mouth, and three pairs of
+## slender tentacles hanging under its neck.
+## pose: "walk" (each step lifts 1 - 3 legs a side, the same number on both,
+## picked afresh from "seed" and the step: picture only, no combat dice);
+## "stand" 0..1 (the front rears up on the back five pairs, the front two
+## pairs held up off the ground); "tickle" 1..0 after each hit (the tentacles
+## reach forward and wiggle at the building); "prick" 1..0 (spines flare).
+const HALLU_STEP := 0.26
+const HALLU_LEGS := 7
+
+static func hallucigenia(ci: CanvasItem, r: float, facing: float, t: float, pose: Dictionary = {},
+		ink_col: Color = OUTLINE) -> void:
+	var keep := ink
+	ink = ink_col
+	var f := facing if absf(facing) > 0.01 else 1.0
+	var walk: bool = bool(pose.get("walk", false))
+	var stand: float = clampf(float(pose.get("stand", 0.0)), 0.0, 1.0)
+	var tickle: float = clampf(float(pose.get("tickle", 0.0)), 0.0, 1.0)
+	var prick: float = clampf(float(pose.get("prick", 0.0)), 0.0, 1.0)
+	var seed: int = int(pose.get("seed", 0))
+	var body := Color(0.86, 0.6, 0.56)
+	var body_dark := Color(0.66, 0.42, 0.4)
+	var leg_far := Color(0.6, 0.38, 0.36)
+	var spine := Color(0.95, 0.9, 0.78)
+	var spine_far := Color(0.74, 0.68, 0.58)
+	var claw := Color(0.2, 0.14, 0.14)
+	var ground := 0.62
+	# rearing up: everything ahead of the pivot swings up about it, eased in
+	# over a short stretch so the body bends instead of kinking
+	var pivot := Vector2(0.12, 0.1)
+	var tilt: float = -0.75 * stand
+	var L := func(x: float, y: float, ax: float) -> Vector2:
+		var k: float = clampf((ax - pivot.x) / 0.24, 0.0, 1.0)
+		return (Vector2(x, y) - pivot).rotated(tilt * k) + pivot
+	var S := func(v: Vector2) -> Vector2: return Vector2(v.x * f * r, v.y * r)
+	var w_leg: float = maxf(1.2, r * 0.048)
+	# the gait: which legs swing this step (the same count on each side)
+	var step_k: int = int(floor(t / HALLU_STEP))
+	var u: float = fposmod(t, HALLU_STEP) / HALLU_STEP
+	var stepping := [{}, {}]
+	if walk:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([seed, step_k])
+		var n: int = rng.randi_range(1, 3)
+		for side in 2:
+			var pool: Array = range(HALLU_LEGS)
+			for j in n:
+				var pick: int = rng.randi_range(j, pool.size() - 1)
+				var tmp = pool[j]
+				pool[j] = pool[pick]
+				pool[pick] = tmp
+				stepping[side][pool[j]] = true
+	var leg_x := func(i: int) -> float: return 0.45 - 0.2 * float(i)
+	var draw_leg := func(i: int, side: int) -> void:
+		var x: float = leg_x.call(i)
+		var dx: float = 0.05 if side == 0 else 0.0
+		var foot_y: float = ground - (0.05 if side == 0 else 0.0)
+		var col: Color = leg_far if side == 0 else body_dark
+		var hip: Vector2 = L.call(x + dx, 0.17, x)
+		var foot: Vector2
+		var lifted: bool = i < 2 and stand > 0.05
+		if lifted:
+			# held up off the ground ahead of the raised body, paddling a little
+			var pad: float = sin(t * 9.0 + float(i) * 1.7 + float(side)) * 0.04
+			foot = hip + Vector2(0.14 + pad, 0.2).lerp(Vector2(0.06, ground - 0.17), 1.0 - stand)
+		else:
+			var off := 0.0
+			var lift := 0.0
+			if stepping[side].has(i):
+				off = lerpf(-0.09, 0.09, u)
+				lift = sin(u * PI) * 0.15
+			foot = Vector2(x + dx + 0.04 + off, foot_y - lift)
+		var knee: Vector2 = hip.lerp(foot, 0.5) + Vector2(0.05, -0.03)
+		ci.draw_polyline(PackedVector2Array([S.call(hip), S.call(knee), S.call(foot)]), col, w_leg, true)
+		# the claws
+		ci.draw_line(S.call(foot), S.call(foot + Vector2(0.06, 0.01)), claw, maxf(1.0, r * 0.035), true)
+		ci.draw_line(S.call(foot), S.call(foot + Vector2(0.04, -0.035)), claw, maxf(1.0, r * 0.035), true)
+	var draw_spine := func(i: int, side: int) -> void:
+		var x: float = leg_x.call(i) + (0.07 if side == 0 else 0.0)
+		var ln: float = (0.56 - 0.05 * absf(float(i) - 2.5)) * (1.0 + 0.22 * prick)
+		var lean: float = 0.42 - 0.12 * prick
+		# a slender cone, a touch curved, leaning back off the top of the body:
+		# a centreline from base to tip, the width tapering to nothing
+		var base: Vector2 = L.call(x, -0.03, x)
+		var mid: Vector2 = L.call(x - lean * ln * 0.42, -0.03 - ln * 0.52, x)
+		var tip: Vector2 = L.call(x - lean * ln, -0.03 - ln, x)
+		var left := PackedVector2Array()
+		var right := PackedVector2Array()
+		for k in 6:
+			var q: float = float(k) / 5.0
+			var c: Vector2 = base.lerp(mid, q).lerp(mid.lerp(tip, q), q)
+			var dir: Vector2 = (mid - base).lerp(tip - mid, q).normalized()
+			var n: Vector2 = dir.orthogonal() * (0.05 if side == 1 else 0.04) * (1.0 - q)
+			left.append(S.call(c + n))
+			right.append(S.call(c - n))
+		right.reverse()
+		poly(ci, left + right, spine_far if side == 0 else spine, 1.1 if side == 1 else 0.0)
+		if prick > 0.0 and side == 1:
+			ci.draw_circle(S.call(tip), r * 0.045 * prick, Color(1, 1, 1, prick))
+	var draw_tentacle := func(j: int, side: int) -> void:
+		var x: float = 0.52 + 0.08 * float(j) + (0.03 if side == 0 else 0.0)
+		var base: Vector2 = L.call(x, 0.13, x)
+		var sway: float = sin(t * 3.2 + float(j) * 1.3 + float(side) * 0.7) * 0.03
+		var hang: Vector2 = base + Vector2(0.13 + sway, minf(0.2, ground - 0.1 - base.y))
+		var wig: float = sin(t * 28.0 + float(j) * 2.0 + float(side) * 1.1) * (0.03 + 0.07 * tickle)
+		var reach: Vector2 = base + Vector2(0.32 + 0.05 * float(j) + 0.06 * tickle, 0.1 + 0.05 * float(j) + wig)
+		var tip: Vector2 = hang.lerp(reach, stand)
+		var mid: Vector2 = base.lerp(tip, 0.5) + Vector2(-0.02, 0.06 + wig * 0.5)
+		var col: Color = Color(0.78, 0.5, 0.5) if side == 0 else Color(0.96, 0.72, 0.68)
+		ci.draw_polyline(PackedVector2Array([S.call(base), S.call(mid), S.call(tip)]), col, maxf(1.0, r * 0.026), true)
+		ci.draw_circle(S.call(tip), maxf(1.2, r * 0.03), col)
+	# the far side first, darker, behind the body
+	for i in HALLU_LEGS:
+		draw_leg.call(i, 0)
+	for i in HALLU_LEGS:
+		draw_spine.call(i, 0)
+	for j in 3:
+		draw_tentacle.call(j, 0)
+	# the body: a soft tube, thin at the drooping tail and the neck
+	var tube := PackedVector2Array()
+	var widths: Array = []
+	for k in 15:
+		var x: float = lerpf(-0.98, 0.72, float(k) / 14.0)
+		var y: float = 0.08
+		if x < -0.7:
+			y += 0.3 * pow((-0.7 - x) / 0.28, 2.0)
+		tube.append(S.call(L.call(x, y, x)))
+		var m: float = clampf((x + 0.98) / 0.45, 0.0, 1.0) * clampf((0.85 - x) / 0.3, 0.0, 1.0)
+		widths.append(r * lerpf(0.06, 0.12, m))
+	if not bare:
+		for k in 14:
+			var wk: float = (float(widths[k]) + float(widths[k + 1])) * 0.5
+			ci.draw_line(tube[k], tube[k + 1], ink, wk * 2.0 + 2.4, true)
+	for k in 14:
+		var wk: float = (float(widths[k]) + float(widths[k + 1])) * 0.5
+		ci.draw_line(tube[k], tube[k + 1], body, wk * 2.0, true)
+		ci.draw_circle(tube[k + 1], float(widths[k + 1]), body)
+	# a faint line of segments along its flank
+	for i in HALLU_LEGS:
+		var x: float = leg_x.call(i) + 0.08
+		ci.draw_line(S.call(L.call(x, 0.0, x)), S.call(L.call(x, 0.16, x)), body_dark, maxf(1.0, r * 0.025), true)
+	# the head: small and round, two eyes, a ring mouth at the front
+	var hc: Vector2 = L.call(0.82, 0.06, 0.82)
+	ellipse(ci, S.call(hc), r * 0.14, r * 0.11, body)
+	var fwd: Vector2 = (L.call(1.0, 0.06, 0.82) - hc).normalized()
+	ci.draw_circle(S.call(hc + fwd * 0.04 + Vector2(0.0, -0.04)), maxf(1.0, r * 0.03), claw)
+	ci.draw_circle(S.call(hc + fwd * -0.01 + Vector2(0.0, -0.05)), maxf(1.0, r * 0.025), claw)
+	ci.draw_arc(S.call(hc + fwd * 0.12 + Vector2(0.0, 0.02)), maxf(1.2, r * 0.035), 0.0, TAU, 12, claw, maxf(1.0, r * 0.02), true)
+	# the near side over the body
+	for i in HALLU_LEGS:
+		draw_spine.call(i, 1)
+	for j in 3:
+		draw_tentacle.call(j, 1)
+	for i in HALLU_LEGS:
+		draw_leg.call(i, 1)
+	ink = keep
+
+
 ## Where the Scuba Spearman's line leaves his gun.
 static func scuba_muzzle(r: float, facing: float, swimming: bool) -> Vector2:
 	var f := facing if absf(facing) > 0.01 else 1.0
@@ -6440,6 +6797,14 @@ static func icon(ci: CanvasItem, kind: String, c: Vector2, r: float, t: float = 
 		"scuba":
 			# the gun and the fins reach out: shrink to fit
 			creature(ci, "scuba", r * 0.8, 1.0, t)
+		"bugssassin":
+			# the blades reach out: shrink to fit
+			creature(ci, "bugssassin", r * 0.7, 1.0, t)
+		"rolypoly":
+			creature(ci, "rolypoly", r * 0.8, 1.0, t)
+		"hallucigenia":
+			# tail to tentacles it is long: shrink to fit
+			creature(ci, "hallucigenia", r * 0.66, 1.0, t)
 		"dolphin":
 			# beak to flukes it is long: shrink to fit
 			creature(ci, "dolphin", r * 0.66, 1.0, t)

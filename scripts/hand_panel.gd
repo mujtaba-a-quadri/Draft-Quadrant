@@ -558,7 +558,7 @@ func _gui_input(event: InputEvent) -> void:
 				accept_event()
 				return
 			if ability_rect.has_point(event.position):
-				arena.use_ability(player)
+				arena.player_use_ability(player)
 				accept_event()
 				return
 			var i := hit_card(event.position)

@@ -92,7 +92,7 @@ func get_radius_t() -> float:
 	return radius_t
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	if dead:
 		return
 	clock += delta

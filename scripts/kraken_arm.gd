@@ -134,7 +134,7 @@ func busy() -> bool:
 	return state != A.IDLE
 
 
-func _physics_process(delta: float) -> void:
+func sim_tick(delta: float) -> void:
 	clock += delta
 	flash = maxf(0.0, flash - delta * 5.0)
 	wave_t = maxf(0.0, wave_t - delta)
@@ -276,7 +276,7 @@ func _slam() -> void:
 	var length: float = float(cfg["wave_len"])
 	var back: float = float(cfg["wave_back"])
 	var side := Vector2(-aim.y, aim.x)
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
 		var rel: Vector2 = (e.position - impact) / tile
@@ -294,7 +294,7 @@ func _slam() -> void:
 
 func _spin() -> void:
 	var radius: float = float(cfg["spin_radius"])
-	for e in arena.enemy_entities(team).duplicate():
+	for e in arena.area_victims(team).duplicate():
 		if not is_instance_valid(e) or e.dead:
 			continue
 		if arena.tiles_between(position, e.position) <= radius + float(e.get_radius_t()) * 0.5:
@@ -364,7 +364,7 @@ func _burst() -> void:
 	arena.shake(2.5)
 	var victim: Node = null
 	var best := INF
-	for u in arena.enemy_units(team):
+	for u in arena.area_units(team):
 		# troops, and Shiesty on his run home (anything else in `units`, such as a
 		# hero tentacle, is not a body to grab)
 		if not is_instance_valid(u) or u.dead or not (u is DDUnit or u is DDShiesty):
