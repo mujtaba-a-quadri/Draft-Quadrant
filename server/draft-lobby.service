@@ -7,8 +7,10 @@ Wants=network-online.target
 User=draft
 Group=draft
 Environment=HOME=/var/lib/draft
+# BUILD=<id>, written by update.sh; without it any client is let in
+EnvironmentFile=-/opt/draft/build.env
 WorkingDirectory=/opt/draft/server
-ExecStart=/opt/draft/godot --headless --path /opt/draft/server --script res://server_main.gd -- --port=8910 --bind=127.0.0.1
+ExecStart=/opt/draft/godot --headless --path /opt/draft/server --script res://server_main.gd -- --port=8910 --bind=127.0.0.1 --build=${BUILD}
 Restart=always
 RestartSec=2
 # the lobby server needs to write only its own import cache and logs

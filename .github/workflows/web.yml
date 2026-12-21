@@ -1,0 +1,71 @@
+# Every push to main: run the tests, export the web game and the lobby server
+# with the same build id, and publish both to the "web-latest" release. The
+# server picks it up by itself (server/update.sh). A failed step publishes
+# nothing, so the site keeps the previous build.
+name: web
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "mockups/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get Godot and the web export templates
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install -m 755 /tmp/godot/Godot_v* /usr/local/bin/godot
+          dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dir"
+          unzip -q -j /tmp/templates.tpz 'templates/web_nothreads_*' 'templates/version.txt' -d "$dir"
+
+      - name: Import
+        run: godot --headless --path . --import
+
+      - name: Tests
+        run: godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
+
+      # after the tests: the network tests expect the unstamped "dev" id
+      - name: Stamp the build id
+        run: |
+          echo "BUILD=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          sed -i "s/^config\/name=.*/&\nconfig\/version=\"${GITHUB_SHA::12}\"/" project.godot
+          grep -n '^config/' project.godot
+
+      - name: Export
+        run: |
+          mkdir -p build/web
+          godot --headless --path . --export-release Web build/web/index.html
+          test -s build/web/index.wasm && test -s build/web/index.pck
+          python3 tools/build_server.py
+          echo "$BUILD" > build/build.txt
+          cp build/build.txt build/web/build.txt
+          tar -czf build/site.tar.gz -C build build.txt web server
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view web-latest >/dev/null 2>&1 || gh release create web-latest --latest=false \
+            --title "Latest web build" --notes "Built by .github/workflows/web.yml. The server downloads this."
+          gh release upload web-latest build/site.tar.gz --clobber
+          gh release upload web-latest build/build.txt --clobber

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Install or update the Draft Quadrint lobby server on a Linux machine with systemd
-# (Debian, Ubuntu, Fedora, Rocky, Alma, CentOS, openSUSE, Arch...).
+# Set up the Draft Quadrint web server on a Linux machine with systemd
+# (Debian, Ubuntu, Fedora, Rocky, Alma, CentOS, openSUSE, Arch...): Caddy for the
+# web game, Godot for the lobby, and a timer that deploys new builds from GitHub.
 #
 #   sudo bash install.sh [domain]          (domain defaults to play.quadri.games)
 #
-# Run it from a folder holding draft-server.tar.gz (python tools/build_server.py
-# makes it), draft-lobby.service and Caddyfile. Safe to run again to update: it
-# replaces the bundle and restarts the service. It does not use the distribution's
-# Caddy package: it downloads Caddy's own binary, so it works the same everywhere.
+# Run it from a folder holding this server/ folder's files. Safe to run again; only
+# needed again when those files change. It does not use the distribution's Caddy
+# package: it downloads Caddy's own binary, so it works the same everywhere.
 set -euo pipefail
 
 DOMAIN="${1:-play.quadri.games}"
@@ -15,7 +15,6 @@ GODOT_VERSION="4.7.2-stable"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo (or as root)"; exit 1; }
-[ -f "$HERE/draft-server.tar.gz" ] || { echo "draft-server.tar.gz is not next to this script"; exit 1; }
 command -v systemctl >/dev/null || { echo "this needs systemd (systemctl not found)"; exit 1; }
 
 case "$(uname -m)" in
@@ -62,17 +61,18 @@ if [ ! -x /opt/draft/godot ]; then
   rm -rf "$TMP"
 fi
 
-echo "== the server bundle"
-systemctl stop draft-lobby 2>/dev/null || true
-rm -rf /opt/draft/server
-tar -xzf "$HERE/draft-server.tar.gz" -C /opt/draft
-chown -R draft:draft /opt/draft/server
-# builds the class cache the scripts need
-runuser -u draft -- env HOME=/var/lib/draft /opt/draft/godot --headless --path /opt/draft/server --import >/dev/null 2>&1 || true
+echo "== folders for the builds"
+mkdir -p /opt/draft/server /srv/draft/releases
+chmod 755 /srv/draft /srv/draft/releases
+install -m 755 "$HERE/update.sh" /opt/draft/update.sh
 
 echo "== services"
 install -m 644 "$HERE/draft-lobby.service" /etc/systemd/system/draft-lobby.service
-sed "s/play\.quadri\.games/${DOMAIN}/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+sed "s/play\.quadri\.games/${DOMAIN}/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile.new
+# a bad file must not take the running site down
+/usr/local/bin/caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new
+mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
+install -m 644 "$HERE/draft-update.service" "$HERE/draft-update.timer" /etc/systemd/system/
 cat > /etc/systemd/system/caddy.service <<'UNIT'
 [Unit]
 Description=Caddy (TLS and the public port for the lobby server)
@@ -98,6 +98,11 @@ systemctl enable draft-lobby caddy >/dev/null 2>&1
 systemctl restart draft-lobby
 systemctl restart caddy
 
+echo "== the newest build"
+systemctl enable --now draft-update.timer >/dev/null 2>&1
+/opt/draft/update.sh || echo "update failed; the timer will try again"
+[ -e /srv/draft/current ] || echo "nothing deployed yet: push to GitHub and wait for the 'web' workflow"
+
 echo "== firewall (only if one is running)"
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
@@ -115,5 +120,5 @@ systemctl --no-pager --lines=4 status draft-lobby || true
 echo
 systemctl --no-pager --lines=4 status caddy || true
 echo
-echo "Done. Check: curl -i https://${DOMAIN}/   (should say 'Draft Quadrint lobby server')"
-echo "Logs:  journalctl -u draft-lobby -f      journalctl -u caddy -f"
+echo "Done. Open https://${DOMAIN}/"
+echo "Logs:  journalctl -u draft-lobby -f      journalctl -u caddy -f      journalctl -u draft-update"

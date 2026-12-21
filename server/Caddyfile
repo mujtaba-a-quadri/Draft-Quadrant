@@ -1,10 +1,22 @@
-# Caddy gets and renews the TLS certificate and puts the lobby on the public
-# port 443; the lobby server itself only listens on 127.0.0.1:8910.
+# Caddy gets and renews the TLS certificate, serves the web game on the public
+# port 443 and passes /lobby on to the lobby server, which only listens on
+# 127.0.0.1:8910.
 play.quadri.games {
 	handle /lobby {
 		reverse_proxy 127.0.0.1:8910
 	}
 	handle {
-		respond "Draft Quadrint lobby server" 200
+		root * /srv/draft/current
+		encode zstd gzip {
+			match {
+				header Content-Type text/*
+				header Content-Type application/javascript*
+				header Content-Type application/wasm*
+				header Content-Type application/octet-stream*
+			}
+		}
+		# browsers may keep files, but must ask whether there is a newer one
+		header Cache-Control no-cache
+		file_server
 	}
 }

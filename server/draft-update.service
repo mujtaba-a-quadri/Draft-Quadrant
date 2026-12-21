@@ -1,0 +1,8 @@
+[Unit]
+Description=Fetch and deploy the newest Draft Quadrint build
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/draft/update.sh

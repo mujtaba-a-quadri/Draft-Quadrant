@@ -7,7 +7,7 @@ hello, create a lobby, join it from a second connection, relay one input.
 `--ip` connects to that address but still verifies the certificate for the host
 name, for when your own DNS has not caught up yet.
 """
-import argparse, base64, json, os, socket, ssl, struct, sys, time
+import argparse, base64, json, os, socket, ssl, struct, sys, time, urllib.request
 
 
 class WS:
@@ -55,15 +55,22 @@ def main():
     ap.add_argument("--ip", default="")
     a = ap.parse_args()
     t0 = time.time()
+    # the lobby only lets in the build the site is serving
+    try:
+        with urllib.request.urlopen(f"https://{a.host}/build.txt", timeout=10) as r:
+            text = r.read().decode().strip()
+        build = text if len(text) == 12 else "dev"
+    except OSError:
+        build = "dev"
     h = WS(a.host, a.ip)
-    h.send({"t": "hello", "v": 2, "build": "dev", "name": "live-check-host"})
+    h.send({"t": "hello", "v": 2, "build": build, "name": "live-check-host"})
     print("welcome:", h.recv_type("welcome"))
     h.send({"t": "create", "max": 4})
     lobby = h.recv_type("lobby")
     code = lobby["code"]
     print("lobby code", code, "seat", lobby["you"], "max", lobby["max"])
     g = WS(a.host, a.ip)
-    g.send({"t": "hello", "v": 2, "build": "dev", "name": "live-check-guest"})
+    g.send({"t": "hello", "v": 2, "build": build, "name": "live-check-guest"})
     g.recv_type("welcome")
     g.send({"t": "join", "code": code.lower()})
     gl = g.recv_type("lobby")

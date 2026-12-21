@@ -1,11 +1,13 @@
-# Deploying the lobby server
+# Deploying the web game and lobby server
 
-One small headless Godot process (`scripts/net/server_main.gd`: the lobby and relay,
-no game logic) behind Caddy, which holds the TLS certificate. Players' browsers
-connect to `wss://play.quadri.games/lobby`.
+Caddy holds the TLS certificate, serves the web export and passes `/lobby` to one
+small headless Godot process (`scripts/net/server_main.gd`: the lobby and relay,
+no game logic). Players' browsers connect to `wss://play.quadri.games/lobby`.
 
 ```
-browser / game --wss:443--> Caddy --ws:8910 (this machine only)--> draft-lobby (Godot)
+push to main --> GitHub Actions (tests, export) --> release "web-latest"
+server: draft-update.timer (every 2 min) --> update.sh --> /srv/draft/current
+browser --https/wss:443--> Caddy --> the game's files, or /lobby --> draft-lobby:8910
 ```
 
 ## One-time setup
@@ -21,27 +23,20 @@ Add two records for the subdomain `play`:
 If the DNS is on Cloudflare, set the records to **DNS only** (grey cloud) at first,
 so Caddy can get its certificate. Wait a few minutes, then `nslookup play.quadri.games`.
 
-**2. Build the bundle** on your PC (from the project folder):
+**2. Push to GitHub** and wait for the `web` workflow (Actions tab) to pass.
+
+**3. Copy this folder to the server** (from the project folder; `mkdir ~/draft` on
+the server first):
 
 ```
-python tools/build_server.py
+scp server/* root@188.245.20.53:~/draft/
 ```
 
-**3. Copy three things to the server** (use your own user and key):
-
-```
-scp build/draft-server.tar.gz server/install.sh server/draft-lobby.service server/Caddyfile root@188.245.20.53:~/draft/
-```
-
-(`mkdir ~/draft` on the server first, or scp into any folder.)
-
-**4. On the server** (any Linux with systemd; the script uses whatever package
-manager is there and downloads Caddy and Godot itself):
+**4. On the server** (any Linux with systemd):
 
 ```
 cd ~/draft
 sudo bash install.sh play.quadri.games
-curl -i https://play.quadri.games/        # "Draft Quadrint lobby server"
 ```
 
 The Hetzner firewall (if you made one in the console) must allow inbound TCP 22, 80
@@ -49,16 +44,13 @@ and 443. Port 80 is needed for the certificate; the lobby port 8910 stays privat
 
 ## Updating
 
-**The server and the game must speak the same protocol** (`DDLobbyServer.PROTOCOL`, now 2:
-it gained matchmaking). A game built from this version cannot use a server running the
-earlier one; it will say the versions differ. Update the server whenever `scripts/net/`
-changes:
+Push to `main`. Within a few minutes the server has the new game and lobby; a
+reload of the page gets it. A failed test or export leaves the old build live.
+Each deploy restarts the lobby, so lobbies in progress are dropped (they live in
+memory): do not push during a playtest. Pushes touching only `.md`, `docs/` or
+`mockups/` do not deploy.
 
-Rebuild the bundle, scp `draft-server.tar.gz` again, `sudo bash install.sh` again.
-It replaces the bundle and restarts the service; lobbies in progress are dropped
-(they live in memory), so do it between playtests. The server only restarts when
-`scripts/net/` changes; a game update does not need it unless the protocol changed
-(`DDLobbyServer.PROTOCOL`) or you set a build id (below).
+Run `install.sh` again only when a file in `server/` changes.
 
 ## Looking at it
 
@@ -66,14 +58,17 @@ It replaces the bundle and restarts the service; lobbies in progress are dropped
 systemctl status draft-lobby
 journalctl -u draft-lobby -f            # one counters line a minute
 journalctl -u caddy -f
+journalctl -u draft-update            # deploys
+cat /srv/draft/deployed               # the live build (a commit id)
 ```
 
 ## Build id
 
-Clients and server must run the same game code for lockstep. Set
-`application/config/version` in `project.godot` for a release and add `--build=<same>`
-to `ExecStart` in `draft-lobby.service`; a client with another build is refused with
-a clear message. With no `--build` the server lets any client in (fine while testing).
+Clients and server must run the same game code for lockstep. The workflow stamps
+the commit id into `application/config/version` and `update.sh` passes the same id
+to the lobby as `--build`, so an old tab is refused with a clear message. A copy
+run from the editor has the id `dev` and is refused too: use a local server for
+that (`--server=ws://127.0.0.1:8910`).
 
 ## Trying it before DNS is ready
 
