@@ -49,6 +49,8 @@ var drag_card: DDHandCard = null
 const DEAL_BEAT_FALLBACK := 0.24
 var deal_started := false
 var deal_hidden: Array = []
+const CardCache := preload("res://scripts/card_cache.gd")
+var _next_cache: Node = null
 var deal_beat := 0.0
 var deal_clock := 0.0
 var deal_shown := 0
@@ -57,6 +59,8 @@ var deal_shown := 0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = false
+	_next_cache = CardCache.new()
+	add_child(_next_cache)
 	_build_cards()
 
 
@@ -300,7 +304,7 @@ func _layout_cards() -> void:
 # --------------------------------------------------------- board-facing hooks
 
 func is_over_board(local: Vector2) -> bool:
-	return arena != null and arena.board_rect().has_point(arena.to_local(global_position + local))
+	return arena != null and arena.board_point(arena.to_local(global_position + local)) != Vector2.INF
 
 
 ## Where a lifted card previews. The arena owns the aiming rules — including the
@@ -309,7 +313,9 @@ func snap_world(local: Vector2) -> Vector2:
 	if arena == null:
 		return global_position + local
 	# given and returned in screen coordinates; the arena aims in its own
-	return arena.to_global(arena.aim_point(arena.to_local(global_position + local)))
+	var at: Vector2 = arena.to_local(global_position + local)
+	var spot: Vector2 = arena.board_point(at)
+	return arena.to_global(arena.aim_point(at if spot == Vector2.INF else spot))
 
 
 ## Can this player pay for the card right now?
@@ -385,7 +391,12 @@ func _draw_next(font: Font) -> void:
 		Color(0.62, 0.64, 0.74))
 	if not (arena.queue_ids[player] as Array).is_empty():
 		DDCardFace.plus = plus_color_for(int(arena.queue_ids[player][0]))
-	DDCardFace.draw(self, String(arena.queues[player][0]), r, 0.9)
+	var kind := String(arena.queues[player][0])
+	var tex: Texture2D = _next_cache.texture(self, kind, r.size, Color(0, 0, 0, 0), false)
+	if tex != null:
+		draw_texture_rect(tex, r, false, Color(1, 1, 1, 0.9))
+	else:
+		DDCardFace.draw(self, kind, r, 0.9)
 	DDCardFace.plus = Color(0, 0, 0, 0)
 	# greyed a little: it is not in the hand yet
 	var tint := StyleBoxFlat.new()
@@ -534,8 +545,8 @@ func _input(event: InputEvent) -> void:
 	if arena == null or drag_card == null:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		var world: Vector2 = arena.get_local_mouse_position()
-		if arena.board_rect().has_point(world):
+		var world: Vector2 = arena.board_point(arena.get_local_mouse_position())
+		if world != Vector2.INF:
 			arena.try_deploy_at(world)
 		get_viewport().set_input_as_handled()
 
@@ -556,7 +567,7 @@ func _gui_input(event: InputEvent) -> void:
 				accept_event()
 				return
 			if toggle_rect.has_point(event.position):
-				arena.set_view_mode(1 - int(arena.view_mode))
+				arena.toggle_tab()
 				accept_event()
 				return
 			if ability_rect.has_point(event.position):

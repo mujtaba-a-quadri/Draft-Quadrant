@@ -571,6 +571,8 @@ func _draw_relic_tip(id: String, at: Vector2, max_x: float = -1.0) -> void:
 ## Tab (view 1): the two swap. The column is their hand face up (HandPanel 1)
 ## and the relics sit small along the top, ring and count still showing, named
 ## only under the mouse.
+## the OPPONENT box, top right: a click on it is Tab
+const OPP_STRIP := Rect2(1372.0, 8.0, 216.0, 34.0)
 const OPP_TOP := Rect2(976.0, 6.0, 392.0, 46.0)
 const OPP_COLUMN := Rect2(1525.0, 56.0, RELIC_COL_W, 700.0)
 ## their hand face up (Tab) still needs the full width
@@ -822,6 +824,8 @@ var volume_slider: HSlider = null
 ## The all-cards overlay (a reusable filtered, scrolling card grid).
 var shelf_grid: DDCardGrid = null
 var view_mode := 0
+## the frame counter alone: all that Tab gives in a shared run
+var show_fps := false
 var bots: Array = [null, null]
 var bot_players := [false, true]
 var debug_shelf := false
@@ -1712,6 +1716,33 @@ func aim_lock(world: Vector2) -> Node:
 	return e
 
 
+## How far off the arena's left and top edges a held card still counts as on it.
+const OVERSHOOT_TILES := 2.0
+
+
+## The board spot that `at` (arena coordinates) means for a held card: itself on
+## the arena, the closest tile from up to OVERSHOOT_TILES off its left or top
+## edge, else Vector2.INF. The top edge steps: the side halves start one row
+## lower than the middle band. The opponent strip stays a button.
+func board_point(at: Vector2) -> Vector2:
+	if OPP_STRIP.has_point(to_global(at)):
+		return Vector2.INF
+	var board := board_rect()
+	var reach: float = OVERSHOOT_TILES * TILE
+	if at.x < board.position.x - reach or at.x > board.end.x or at.y > board.end.y:
+		return Vector2.INF
+	var x: float = maxf(at.x, board.position.x + TILE * 0.5)
+	# the rows of the screen column under x
+	var row: int = tile_of(Vector2(minf(x, board.end.x - 0.5), board.get_center().y)).y
+	var top: float = board.position.y + float(col_min(row)) * TILE
+	var bottom: float = board.position.y + float(col_max(row) + 1) * TILE
+	if at.y < top - reach:
+		return Vector2.INF
+	if at.x >= board.position.x and at.y >= top:
+		return at
+	return Vector2(x, clampf(at.y, top + TILE * 0.5, bottom - TILE * 0.5))
+
+
 ## Point an armed card's preview and its placement aim at: a locked troop's live
 ## position (so it follows the troop smoothly), otherwise the snapped tile.
 func aim_point(world: Vector2) -> Vector2:
@@ -1847,6 +1878,20 @@ func _tick_staged() -> void:
 func reject_placement(player: int, index: int) -> void:
 	reject = {"player": player, "index": index, "timer": REJECT_TIME}
 	shake(1.5)
+
+
+## Tab and the opponent strip are debug tools (their hand, free gold): in a run
+## shared with other players they give the frame counter and nothing else.
+func debug_allowed() -> bool:
+	return not Run.shared
+
+
+func toggle_tab() -> void:
+	if debug_allowed():
+		set_view_mode(1 - view_mode)
+	else:
+		show_fps = not show_fps
+		queue_redraw()
 
 
 func set_view_mode(m: int) -> void:
@@ -4104,14 +4149,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		clear_selection()
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
-		set_view_mode(1 - view_mode)
+		toggle_tab()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and _speed_key(event.keycode):
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_A and view_mode == 1:
 		toggle_debug_shelf()
 		return
-	if event is InputEventKey and event.pressed and event.keycode == KEY_B:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_B and debug_allowed():
 		toggle_bot(1)
 		return
 	# solo view: 1-8 pick a card straight out of the hand, 9 fires the ability
@@ -4170,6 +4215,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_tree().reload_current_scene()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if OPP_STRIP.has_point(event.position):
+			toggle_tab()
+			return
 		var am := get_local_mouse_position()
 		var king: Node = _king_of(0)
 		var on_king: bool = is_instance_valid(king) and king.position.distance_to(am) < float(TILE) * 1.15
@@ -4195,7 +4243,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if hero_prompt_active(p) and hero_prompt_rect(p).has_point(world):
 				player_launch_hero(p)
 				return
-		if board_rect().has_point(world):
+		var spot := board_point(world) if selection_kind() != "" else world
+		if board_rect().has_point(spot):
 			# a card that is already lifted owns this click: the hand panel drops it on
 			# release. Casting here too would fire a two-use card twice per click.
 			var lifted := false
@@ -4204,7 +4253,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					lifted = true
 					break
 			if not lifted:
-				try_deploy_at(world)
+				try_deploy_at(spot)
 		else:
 			clear_selection()
 

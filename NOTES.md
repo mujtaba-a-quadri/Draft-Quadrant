@@ -1707,7 +1707,15 @@ so never resize the board by changing `TILE`. On the board use
 `top_level`, and HUD drawn by the arena goes between `_screen_space` and
 `_board_space` (`arena_draw.gd`). `state_hash` ignores the arena's own position.
 
-**No full purse (v2 only so far).** A bot should not sit on 10 gold for over a
-second. `bot2.gd` `_force_spend` plays the best legal troop (or a spell on the
-weaker tower) when nothing scores; `bot3.gd` opts out with `_spends_when_full`
-until it gets the same rule. v1 never needed it.
+**No full purse.** A bot should not sit on 10 gold for over a second.
+`bot2.gd` `_force_spend` plays the best legal troop (or a spell on the weaker
+tower) when nothing scores; `bot3.gd` inherits it and, when behind on gold
+standing, puts a building or ranged troop down at home instead. v1 never needed it.
+
+**Card faces are cached.** `card_cache.gd` draws a hand or NEXT card into a
+texture at screen resolution and redraws it only when its kind, size, cost ink,
+art or upgrade changes (a card in flight is drawn as shapes). Anything new that
+changes a face has to be part of the cache key.
+
+**Tab in shared runs** gives the frame counter only (`arena.debug_allowed`),
+and B is off: debug tools are for your own matches.

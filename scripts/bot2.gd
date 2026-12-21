@@ -63,8 +63,6 @@ func _decide() -> void:
 ## big ones start a push from the back, the rest go to the bridge, both on the
 ## weaker tower's side. With only spells in hand, one is thrown at that tower.
 func _force_spend() -> void:
-	_perceive()
-	_choose_state()
 	if target_tower == null:
 		return
 	var lane: float = float(arena.tile_of(target_tower.position).x) + 0.5
@@ -80,13 +78,11 @@ func _force_spend() -> void:
 				spell = {"kind": kind, "pos": target_tower.position, "index": i}
 			continue
 		var cost: int = DDCard.cost(kind)
-		var big: bool = cost >= 5 or (DDBotMatrix.roles_of(kind) as Array).has("tank")
-		var row: float = (22.5 if big else 16.5) if player == 0 else (7.5 if big else 13.5)
-		var at := _nearest_legal(kind, arena.tile_center(lane, row))
+		var at := _nearest_legal(kind, arena.tile_center(lane, _force_row(kind)))
 		if at == Vector2.INF:
 			continue
 		# the score without its price: the gold is wasted if it is not spent
-		var s: float = _score(kind, at) + float(cost) * 0.6
+		var s: float = _score(kind, at) + float(cost) * 0.6 + _force_bonus(kind)
 		if best.is_empty() or s > float(best["score"]):
 			best = {"score": s, "kind": kind, "pos": at, "index": i}
 	var chosen: Dictionary = best if not best.is_empty() else spell
@@ -97,6 +93,19 @@ func _force_spend() -> void:
 	hover_index = int(chosen["index"])
 	armed = true
 	arm_t = TELEGRAPH_TIME + rng.randf() * 0.2
+
+
+## The row a forced play aims for: the back for a big one, else the bridge.
+func _force_row(kind: String) -> float:
+	var big: bool = DDCard.cost(kind) >= 5 or (DDBotMatrix.roles_of(kind) as Array).has("tank")
+	if player == 0:
+		return 22.5 if big else 16.5
+	return 7.5 if big else 13.5
+
+
+## Extra score for a card a forced play should prefer.
+func _force_bonus(_kind: String) -> float:
+	return 0.0
 
 
 func _is_affordable(i: int) -> bool:

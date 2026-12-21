@@ -246,6 +246,7 @@ const HASH_SKIP := {
 	"starting_replay": "how the match was launched (a log is playing), not fight state",
 	"shake_amount": "screen shake",
 	"shake_offset": "screen shake",
+	"show_fps": "the frame counter is on screen",
 	"_drawn_once": "set the first time a body is drawn",
 	"_redraw_due": "a drawing flag",
 	"ripples": "drawing, stamped with the display clock",

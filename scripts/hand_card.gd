@@ -17,6 +17,9 @@ extends Control
 
 enum S { IDLE, HOVER, DRAG, RETURN }
 
+const CardCache := preload("res://scripts/card_cache.gd")
+var _cache: Node = null
+
 ## Hover grows the card in place and lifts it above the strip.
 const GROW := 1.25
 ## One board tile on screen; lifted cards are sized in these.
@@ -104,6 +107,8 @@ func setup(p_panel: Control, p_player: int, p_index: int) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = false
 	visible = false
+	_cache = CardCache.new()
+	add_child(_cache)
 	set_process(true)
 
 
@@ -357,7 +362,7 @@ func _draw() -> void:
 	# the ghost's label goes on last, solid, over everything else
 	var labelled: bool = _ghost and state == S.DRAG
 	if paid >= 1.0:
-		DDCardFace.draw(self, kind, r, alpha, cost_col, hide_art)
+		_draw_face(r, alpha, cost_col, hide_art)
 		_draw_used_charge(r)
 		_draw_lock(r)
 		_draw_land_flash(r)
@@ -368,7 +373,7 @@ func _draw() -> void:
 	# unplayable: dark, see-through, filling from the bottom with the gold held.
 	# The two fades never stack — a hovered or ghosted card keeps the stronger one.
 	var paper := minf(alpha, UNPLAYABLE_ALPHA)
-	DDCardFace.draw(self, kind, r, paper, cost_col, hide_art)
+	_draw_face(r, paper, cost_col, hide_art)
 	draw_rect(r, UNPLAYABLE_WASH, true)
 	var fh: float = r.size.y * paid
 	if fh > 0.5:
@@ -386,6 +391,18 @@ func _draw() -> void:
 	if labelled:
 		DDCardFace.held_label(self, kind, r, Rect2(-global_position, get_viewport_rect().size))
 	DDCardFace.plus = Color(0, 0, 0, 0)
+
+
+## The card's face: its cached image, or the shapes themselves while the card is
+## changing size in flight or the image is not ready.
+func _draw_face(r: Rect2, a: float, cost_col: Color, hide_art: bool) -> void:
+	var tex: Texture2D = null
+	if state != S.RETURN:
+		tex = _cache.texture(self, kind, r.size, cost_col, hide_art)
+	if tex != null:
+		draw_texture_rect(tex, r, false, Color(1, 1, 1, a))
+	else:
+		DDCardFace.draw(self, kind, r, a, cost_col, hide_art)
 
 
 ## Not playable yet: a dark wash, a clock face that drains, and the seconds.

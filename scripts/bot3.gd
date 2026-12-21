@@ -43,9 +43,25 @@ var _last_positions: Dictionary = {}  # instance_id -> position
 var _velocities: Dictionary = {}  # instance_id -> Vector2
 
 
-## Not yet: the full-purse rule is v2's until it has been measured there.
-func _spends_when_full() -> bool:
-	return false
+## With a full purse (DDBot2._force_spend): ahead or even, attack as v2 does;
+## behind, put a building or a ranged troop down at home instead.
+const HOME_ROW := 20.5   ## player 0's; mirrored for player 1
+const HOLDS_HOME := 100.0
+
+
+func _holds_home(kind: String) -> bool:
+	var roles: Array = DDBotMatrix.roles_of(kind)
+	return _get_mode(gold_standing()) == "defend" and (roles.has("building") or roles.has("ranged"))
+
+
+func _force_row(kind: String) -> float:
+	if _holds_home(kind):
+		return HOME_ROW if player == 0 else float(DDBoard.GRID_H) - HOME_ROW
+	return super._force_row(kind)
+
+
+func _force_bonus(kind: String) -> float:
+	return HOLDS_HOME if _holds_home(kind) else 0.0
 
 
 func _perceive() -> void:
@@ -164,7 +180,7 @@ func _unit_gold_value(u: Node) -> float:
 	return cost * (hp / max_hp)
 
 
-func _decide() -> void:
+func _decide_scored() -> void:
 	var hand: Array = arena.hands[player]
 	if hand.is_empty():
 		return

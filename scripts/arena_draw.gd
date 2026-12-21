@@ -433,7 +433,8 @@ static func _deploy_hint(ci: CanvasItem, a) -> void:
 					if not a.can_deploy(sel_player, kind, a.tile_center(float(col) + 0.5, float(row) + 0.5)):
 						continue
 					ci.draw_rect(a.tile_rect(col, row), Color(0.9, 0.95, 0.6, 0.13))
-		var m: Vector2 = a.get_local_mouse_position()
+		# just off the left or top edge still aims at the closest tile
+		var m: Vector2 = a.board_point(a.get_local_mouse_position())
 		var locks_only: bool = bool(DDCard.get_card(kind).get("unit_lock", false))
 		if a.board_rect().has_point(m) and locks_only and a.aim_lock(m) == null:
 			# a lock-on card with nothing under the cursor has nowhere to go: no preview
@@ -611,16 +612,21 @@ static func _hud(ci: CanvasItem, a) -> void:
 			"DEBUG  1 / 2 / 3 = +2 gold and a card: P1 / both / P2   B = bot",
 			HORIZONTAL_ALIGNMENT_LEFT, 620.0, 13, Color(0.75, 0.8, 0.95, 0.75))
 	# opponent label only — their gold is drawn as coins on the board
-	var strip := Rect2(1372.0, 8.0, 216.0, 34.0)
+	var strip: Rect2 = a.OPP_STRIP
 	ci.draw_rect(strip, Color(0.1, 0.1, 0.14, 0.96), true)
 	ci.draw_rect(strip, DDArt.OUTLINE, false, 2.0)
 	var theirs: Color = a.team_color(1)
 	ci.draw_rect(Rect2(strip.position, Vector2(strip.size.x, 4.0)), theirs, true)
 	ci.draw_string(ThemeDB.fallback_font, Vector2(strip.position.x + 14.0, strip.position.y + 23.0), "OPPONENT",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 14, theirs.lightened(0.3))
-	if a.view_mode == 0:
-		ci.draw_string(ThemeDB.fallback_font, Vector2(strip.position.x + 96.0, strip.position.y + 23.0), "TAB to reveal",
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.72, 0.72, 0.82))
+	ci.draw_string(ThemeDB.fallback_font, Vector2(strip.position.x + 96.0, strip.position.y + 23.0),
+		("TAB to reveal" if a.view_mode == 0 else "TAB to hide") if a.debug_allowed() else "TAB: FPS",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.72, 0.72, 0.82))
+	if a.view_mode == 1 or a.show_fps:
+		# frames drawn a second, in the free corner under their column
+		ci.draw_string(ThemeDB.fallback_font, Vector2(strip.position.x, 790.0),
+			"%d FPS" % int(Engine.get_frames_per_second()), HORIZONTAL_ALIGNMENT_RIGHT, strip.size.x - 8.0, 18,
+			Color(0.95, 0.95, 0.8))
 	_board_space(ci, a)
 	a._draw_gold_pieces()
 	a._draw_pearl_flights()
