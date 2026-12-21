@@ -1364,3 +1364,338 @@ route planning at the start; that is the thing to avoid, without falling back to
 * Not separated: the rules still live on the nodes (`unit.gd`, `arena.gd`).
   The sim drives them; it does not replace them.
 
+
+## 20. Network determinism audit (A0, 2026-12-18)
+
+First step of the multiplayer plan (lockstep clients plus a headless referee):
+every client, and the referee, must run the fight tick for tick the same.
+
+**Clean (checked by grep, nothing to change)**
+* No wall clock in the fight. `Time` is used only to name replay files;
+  `Engine.get_physics_frames()` only in `sfx.gd` (cosmetic);
+  `Engine.get_process_frames()` only for unit redraw staggering.
+* Combat randomness is all seeded `RandomNumberGenerator` (PCG, same on every
+  platform): the decks, bots 1-3, the kraken (`rng.seed = 20261117`).
+  Unseeded `randf` / `randi` sit in cosmetics (confetti, damage text, screen
+  shake, sfx pick) and in `deploy_debug` (a debug key, taints the replay).
+  `randomize()` is in `_launch_config` (picks the seeds that then go in the
+  config) and the run layer (`Run`, outside the fight).
+* Dictionaries iterate in insertion order in Godot 4, so loops over them
+  agree. `sort_custom` is not stable, but all fight sorts break ties
+  explicitly (kraken arrows by arm index; bot scores come out of the seeded
+  roll) and every client runs the same engine build.
+
+**Fixed**
+* Four target picks broke distance ties with `get_instance_id()` (nearest
+  target, nearest-to-tower, aggro, isolated pick in `unit.gd`). Instance ids
+  count every node allocated, cosmetic ones included, so a drawing client and
+  a headless or `--norender` one disagree. Now `arena.sim_uid(node)`: an id
+  handed out at creation by `DDMatchSim.alloc_uid()` to `DDUnit`, `DDTower`,
+  `DDShiesty`, `DDTentacle`, the spider, the kraken and its arms. A new class
+  that goes into `arena.units` / `arena.towers` needs the same `var sim_uid`
+  line (`arena.sim_uid` calls `.get("sim_uid")` and would return 0 / fail).
+  Verified: `--botsim3=1..8` byte-identical to before. (A first try that
+  numbered nodes lazily on first query changed seeds 3-6: tie order is
+  creation order, keep it that way.)
+* `get_instance_id()` is still used as a dictionary key (damage reservations,
+  ant marks, `unit_tiles`) and in `!=` checks. That is safe as long as nobody
+  sorts or iterates by the id value.
+
+**Open: libm calls in the fight (A2 decides)**
+`sin`, `cos`, `atan2`, `pow` (and `ease`, which uses `pow`), `exp` and
+`angle()` / `from_angle()` / `angle_to()` / `angle_difference()` / `rotated()`
+come from the platform's math library; desktop (MSVC) and web (emscripten)
+may differ in the last bit. `sqrt` and `+ - * /` are exact, so those are
+fine. Fight-side uses found (drawing-only uses left out):
+* `unit.gd`: roll speed `pow` (~1516); spray cone `angle_to` / `atan2`
+  (~1706); dodge arc `cos` / `sin` / `ease` (~1996-2033); jump `ease`
+  (~2159); cone and sweep attacks `angle`, `from_angle`, `angle_difference`
+  (~2271-2335, ~2484-2495, ~2610-2644, ~2729); spread shots (~2853-2862);
+  snapped step direction (~3693); pack and ring positions (~3970, ~4096-4102,
+  ~4672).
+* `arena.gd` ~3051 (snapped direction); `kraken.gd` orbs (~229-270);
+  `kraken_arm.gd` ~308; `soul_rite.gd` slots (~52-97); `spider.gd` pool shape
+  (~432-440); `bot.gd` ~346 and `exp` in bots 1-3 (the bot pick: a one-bit
+  difference there can flip a roll).
+Plan: do not touch them yet. A1 adds a state hash, A2 compares desktop and web
+hash streams over 20+ seeded matches. If they differ, replace the offenders
+with a deterministic helper (polynomial / table `sin`, `cos`, `atan2`, `exp`,
+`pow`) and re-baseline the `BOTSIM` lines once, on purpose.
+
+### A1: the state hash (2026-12-18)
+
+`DDMatchSim.state_hash()` is 16 hex digits of a SHA-256 over **every `var` of
+every sim node**, walked generically: the tick-order list of nodes with
+`sim_tick` (arena, towers, units, projectiles, spells, bosses, bots), each one's
+script variables from `get_property_list()` (inherited ones included) plus
+`position`. So a new card's fields, a unit's `atk_cd` / `summon_cd` /
+`fire_tick` / `dodge_t` / `jump_t` / `knock_vel` / `knock_time`, the arena's
+`staged`, `charges`, `queues` / `queue_ids`, `fight_t`, `match_time_left`,
+`overtime`, `puissance` / `armor`, the `relic_*` counters, and every bot's and
+boss's `RandomNumberGenerator` (seed + state) are in without a list to keep.
+Values go in as `var_to_bytes(v)`: a float is its exact bit pattern. Arrays and
+dictionaries are walked in order; a node reference is that node's index in the
+tick order; an integer over 2^32 is taken to be an instance id and hashed the
+same way (tables keyed by id, `owner_id`); an id of a body that is gone is -1.
+It only reads.
+* Every `HASH_EVERY` (30) ticks `step()` appends one to `sim.hashes` (hash `i`
+  is the state after tick `(i + 1) * 30`); a saved replay carries `hashes` /
+  `hash_every`. A replay checks each as it plays and prints `REPLAY first
+  divergence at frame N (expected ..., got ...)`; if the result still matches it
+  adds `REPLAY the result matched but the state differed from frame N`. Replays
+  without hashes play as before.
+* The bot sim does not hash (it runs hundreds of matches) unless `--hashlog` is
+  on the command line (A2 uses it). Tests that start a bot config set
+  `sim.hashing = true` themselves.
+* **Cosmetic variables are the only thing to maintain**: `DDMatchSim.HASH_SKIP`
+  lists names the hash leaves out, each with its reason (`clock`, shake,
+  `ripples`, `banner_*`, `_drawn_once`, `match_config`...). A variable that is
+  drawing-only and differs between machines shows up in
+  `test_state_hash_ignores_drawing_and_speed` (same match with drawing off, and
+  with a frame between every tick): the failing key is `<tick-order index>
+  <script> <variable>`. `sim.state_dump()` gives that map for any two states,
+  e.g. a desktop and a web run, to name the variable that differs. Do not
+  skip a variable the fight reads; fix the cause instead.
+* A table keyed by `get_instance_id()` is fine to hash; a **string** that has an
+  id inside is not (`ant_marks` used one: it now uses `arena.sim_uid`).
+* `sim_uid` restarts at 1 for each match (`DDMatchSim._init`). Fights unchanged:
+  `--botsim3=1..6` byte-identical, `tests/` 234 / 234.
+* Cost: about 1.4 ms plus 0.3 ms per body, every 30 ticks (about 10 ms with 25
+  bodies, about 30 ms with 100). If that shows as a hitch, raise `HASH_EVERY`
+  or hash only on the referee.
+* Notes from writing it: the bots do not play until about tick 1000, so a
+  hash test that stops at 900 ticks has no units in it.
+
+### A2: desktop and web agree (2026-12-18)
+
+`python tools/web_hash_check.py <seeds>` exports the Web preset (`export_presets.cfg`,
+single-threaded, `build/web`, gitignored), runs each bot-sim match on desktop
+(headless Godot) and in the web export (headless Chrome, console read from
+stderr) with `--hashlog`, and compares the `HASHLOG f=<tick> <hash>` streams.
+`--dump` re-runs a mismatch with `--hashdump=<tick>` and names the variables that
+differ with both values; `--mode botsim3v2|botsim`; `--math` runs `--mathprobe`
+(below); `--no-export` reuses `build/web`. Needs the 4.7.2 web export template
+(`%APPDATA%\Godot\export_templates.7.2.stable`).
+
+**Result: 34 matches (`--botsim3` seeds 1-24, `--botsim3v2` 31-36, `--botsim`
+41-44), every checkpoint hash identical, the final one too.** It took three
+fixes to get there; each is a thing to remember:
+* **The engine's math differs.** `sin`, `cos`, `atan2` (and so `angle()`,
+  `from_angle()`, `rotated()`, `angle_to()`) differ in the last bit between the
+  desktop and the web build: 70 of 400 grid points in `--mathprobe`. `pow`, `exp`,
+  `log` and `ease` agreed on that grid but are not guaranteed to. Everything in
+  the fight now uses `DDMath` (`scripts/dmath.gd`: `sin cos from_angle angle_of
+  angle_to rotated atan2 exp log pow ease`), built from `+ - * / sqrt round`,
+  bit-identical on both (0 of 881 probe lines differ, 4000 float32 angle inputs
+  included), within 1e-13 of the engine's (`tests/test_dmath.gd`). 53 call sites
+  in unit, bots, bosses, soul rite, shiesty, hero leap, snowball and spider were
+  switched; drawing keeps the engine's. `DDBoard.snap16` (exact constants and
+  a dot-product pick) replaced the two "snap to 16 directions" spots.
+  **Rule: no `sin / cos / atan2 / pow / exp / log / ease / .angle() /
+  .from_angle / .rotated / .angle_to` in anything that changes the fight.**
+* **Inside `dmath.gd`, a call must be written `DDMath.atan2(...)`.** A bare
+  `atan2(...)` there is the engine's built-in (a built-in beats a static method of
+  the same name), which is how the first version was wrong by an ulp on a fifth of
+  its inputs. `Vector2` holds float32, so a kernel that returns one loses digits:
+  `_cos_sin` returns doubles.
+* **State that depends on drawing.** `card_lock` was pruned by a getter the hand
+  panels call every frame (now read-only, pruned in `arena.sim_tick`); `_redraw_due`
+  is drawing-only (in `HASH_SKIP`).
+* Re-baseline of the bot sim, once, on purpose: `--botsim3=5` is now
+  `time=127.2 plays0=28 plays1=19 gold0=65 gold1=51` (was `133.4 / 30 / 20 / 68 /
+  52`); seeds 1-4 and 6 unchanged. Everything before and after is the same
+  fight on every machine.
+* `printf("%.0f")` of an exact `.5` rounds differently on the two platforms (a
+  tower at 66.5 HP printed 67 on desktop, 66 on web). Display only, not state.
+* `--mathprobe` (arena `_ready`) prints `DDMath` (`DM`) and the engine's (`EN`) results
+  as bit patterns; `DM` lines must match across platforms, `EN` lines are expected
+  not to. Run `tools/web_hash_check.py --math` after touching `dmath.gd`.
+
+### E1: the headless referee and the golden matches (2026-12-18)
+
+`scripts/referee.gd` (`DDReferee`). A **log** is what `sim.replay_data()` holds:
+the config, the player inputs with their ticks, a state hash every 30 ticks, the
+hash at the end (`end_hash`) and the result. The referee plays one back flat out
+with nothing drawn and judges it (`sim.verdict()`): same result (winner, tick,
+every tower's HP), every checkpoint hash, the same number of them, the same final
+hash. It is the server's referee (plan step E) and a deterministic test of the
+whole sim.
+* `godot --headless --path . -- --referee=<log.json>` prints `REFEREE ok|FAIL
+  frame=.. checkpoints=.. (reason)` and exits 0 / 1. `--record=<path>` writes a
+  log when any match ends (hashing forced on), `--golden=<name>` starts a golden
+  match, `--golden=list` names them.
+* `DDReferee.run_log(log, parent)` does it in-process (the tests, later the
+  server). It steps with `sim.step_flushed()`: **a loop that steps without a frame
+  in between must free `queue_free`d nodes after every tick, as the engine does**,
+  or a dead unit stays in a bot's threat list and the fight drifts. `run_ticks()`
+  does this now.
+* **Golden matches** (`golden_names()`, logs in `tests/golden/*.json`): three bot
+  versions, all four commanders (the jelly's flood included), plain board with
+  three bridges, both elite bosses, relics with Puissance / Armor, a deck of
+  upgraded cards, and two matches with a **scripted human** (`ScriptedPlayer`:
+  placements, queued placements, the commander's ability, all through the
+  recorded `player_*` paths). `tests/test_referee.gd` replays every one in-process
+  and checks that a nudged input, a dropped input, a wrong checkpoint or a wrong
+  final hash is caught (and names the tick). Re-recording is byte-identical
+  (checked for three of them in separate processes).
+* **A failing golden test means the fight changed.** If it was meant to, run
+  `python tools/golden.py` and commit the new logs with the change. Adding any
+  `var` to a sim node (a new card field, an arena counter) changes every hash, so
+  it needs the same rebuild; add the var to `HASH_SKIP` only if the fight never
+  reads it (input layer, drawing, how the match was launched).
+* `python tools/web_hash_check.py --golden` verifies the same logs in the web
+  export (the preset ships `tests/golden/*.json`; take that line out of the
+  preset's `include_filter` for a release build). **Result: 12 of 12 logs
+  recorded on desktop verify in the browser.**
+* What it turned up, now fixed: (1) a queued placement leaves `selected_player`,
+  `selected_index` and `staged` set until it can be paid, a replay only supplies
+  the tick it fired: input-layer state, skipped in the hash; (2) the elite boss was
+  started with `call_deferred`, which runs when a frame ends: now
+  `arena.elite_pending`, started on the first tick; (3) replaying a log whose config
+  came from the bot sim started the bot sim's watcher, which printed a result and
+  quit the process: `arena.starting_replay`.
+
+## 21. Networking (B1 built 2026-12-18)
+
+`scripts/net/`. The game talks to **`DDNet`** (`client.gd`), which talks to a
+**`DDTransport`** (`transport.gd`: open / send / close / poll, signals `opened`,
+`message`, `closed`) and nothing else. Messages are Dictionaries that survive JSON
+(numbers come back as floats: `DDNet` converts seats and ticks; `cmd` / `data` /
+`config` contents are the game's to `int()`).
+* **`DDLobbyServer`** (`lobby_server.gd`) is the whole server, with no sockets in
+  it: lobbies with a 5-character code (no 0/O/1/I/L), 2-8 seats, a host (the next
+  seat takes over when the host leaves), ready flags, `start` with the host's
+  config (everyone gets it, plus which seats are people), and `relay` of
+  `input` / `hash` / `event` messages with the sender's seat stamped on (a client
+  cannot claim another seat). It refuses a protocol or build that differs (lockstep
+  needs the same code on every machine), unknown relay kinds, and messages over
+  16 KB. During a running match a dropped player keeps the seat
+  (`connected: false`, for a bot takeover or a reconnect: steps D3 / E4); in the
+  lobby the seat is freed. The protocol is written at the top of the file.
+* **`DDLoopbackNetwork`** (`loopback.gd`) is an in-process internet: a server, any
+  number of clients, messages through a queue and through JSON, `latency` pumps each
+  way, `pump()` / `settle()`, `drop(client)`. `DDLoopbackTransport` is a client's end.
+  Tests and offline play use it; **B2's WebSocket server wraps the same
+  `DDLobbyServer`** and adds a `DDWebSocketTransport` for the client.
+* `DDNet`: `create_lobby(max)`, `join(code)`, `leave()`, `set_ready()`,
+  `start_match(config)`, `send_input(tick, cmd)`, `send_hash(tick, hash)`,
+  `send_event(kind, data, to)`; signals `lobby_changed`, `match_started`,
+  `input_received`, `hash_received`, `event_received`, `error_received`, `closed`;
+  state `offline / connecting / ready / lobby / playing / closed`. `build_id()` is
+  `application/config/version` (set it in project.godot to ship) or `"dev"`.
+  `poll()` every frame once a real transport is behind it.
+* Not here yet (later steps): the WebSocket transport and server process (B2), a
+  global `Net` autoload and the lobby screens (B3), lockstep (D), a referee seat (E).
+* Tests: `tests/test_net.gd` (11): codes, seats, host migration, errors, build
+  mismatch, ready / start, relay order and stamping over 100 messages, latency
+  without reordering, drops in the lobby and in a match, the 8-seat cap.
+
+### B2: the WebSocket server (built 2026-12-18)
+
+* `DDWebSocketServer` (`websocket_server.gd`) puts `DDLobbyServer` behind
+  `TCPServer` + `WebSocketPeer.accept_stream`; it only moves bytes. Guards: handshake
+  within 10 s, packets over 32 KB, over 300 messages a second, five non-JSON
+  messages, 2000 connections. `DDWebSocketTransport` is the client end (desktop and
+  the web export; `DDNet.poll()` drives it; nothing is polled until `open()`).
+  Parse with `JSON.new().parse()`, not `JSON.parse_string()` (which logs an engine
+  error on junk, and tests count engine errors as failures).
+* The server is a process: `server_main.gd` (`--port`, `--bind`, `--build`, `--seed`)
+  run as `godot --headless --path <bundle> --script res://server_main.gd`. The
+  bundle (`python tools/build_server.py` -> `build/draft-server.tar.gz`) is a tiny
+  project with only `scripts/net`, so it loads none of the game. Capped at 60 fps so
+  it idles cheaply.
+* Deploy: `server/` (`install.sh`, `draft-lobby.service`, `Caddyfile`, `README.md`):
+  systemd runs the Godot process on `127.0.0.1:8910`, Caddy terminates TLS for
+  `play.quadri.games` and proxies `/lobby`. The client's default is
+  `wss://play.quadri.games/lobby` (`DDNet.DEFAULT_SERVER_URL`, `--server=<url>`
+  overrides, e.g. `ws://127.0.0.1:8910`).
+* Checked: `tests/test_net_websocket.gd` (4, real sockets in one process) and
+  `python tools/web_hash_check.py --net`, which starts the real server bundle as a
+  process and runs `--netprobe=<url>` (two clients: lobby, start, 40 inputs, a hash,
+  an event) once from desktop Godot and once from the web export in headless
+  Chrome: **both ok** (140 ms and 236 ms), also with a `/lobby` path.
+* Not covered: Caddy, DNS and the certificate (checked only on the real machine:
+  `curl -i https://play.quadri.games/`), and any proxy limits on a long-idle
+  WebSocket (the lobby sends nothing while idle; add a client ping if a proxy drops
+  quiet connections).
+
+### B3: `Net`, the ONLINE button and the lobby screen (2026-12-18)
+
+* **`Net`** (autoload, `scripts/net/net.gd`) keeps one `DDNet` across screens, polls it,
+  turns server errors into plain sentences (`status`), keeps `waiting` for the buttons,
+  and on a `start` message of kind `"run"` calls `Run.start_shared(seed, seat, humans,
+  names)` and changes to the map scene. `transport_factory` / `scene_changer` are
+  replaceable so tests use the loopback and do not swap their own scene. Player name:
+  `Settings.player_name` (`[net] name` in the options file).
+* **Title screen:** an ONLINE chip bottom left (mirroring EXIT) opens `scenes/lobby.tscn`
+  (`scripts/lobby_screen.gd`, plain Controls on the title's graph paper). Not in a lobby:
+  name, HOST A LOBBY (2-4 players), a code box and JOIN. In a lobby: the code in big
+  letters with COPY CODE, one row per seat (empty seats read "Bot / fills in"), READY for
+  guests, START RUN (N players) for the host, LEAVE. Esc goes back.
+  `tools/shot_lobby.gd` and `tools/shot_title.gd` take screenshots of them in a window.
+* The lobby **starts a run**: the host picks the seed, everyone gets it. Until C2 / C3
+  each player then plays the map on their own (fights are against bots as before).
+* `tools/live_check.py [--ip <addr>]` talks to the live server with a bare WebSocket
+  client (hello, create, join, relay) and checks its certificate; `--ip` is for when
+  your own DNS has not caught up (an ISP resolver can cache "no such domain" for a
+  while after a record is added).
+* Tests: `tests/test_net_ui.gd` (5): the screen's states, errors in words and the buttons
+  coming back, host and guest both starting the same shared run.
+
+### C1: seats in the run layer (2026-12-18)
+
+`Run` gets `seat`, `humans`, `party`, `shared`, `start_shared(seed, seat, humans, names)`,
+`player_seed()`, `public_state()`, `set_party_state()`, `is_solo()`.
+* **Shared** (from `run_seed`): the map, the draft rooms' kinds, each room's encounter and
+  the enemy's commander. **Per seat** (from `player_seed()`): blessing offers, draft
+  options and cards, relic awards, rewards, enemy relic choices, the gamble, the default
+  commander, the fight's deck seed (`+ seat * 7919`). Seat 0 and a solo run have
+  `player_seed() == run_seed` and the old formulas, so **a solo run is byte-identical**:
+  `tests/test_run_seats.gd` walks five seeds (every offer, encounter, relic and reward on
+  a won path) and checks a fingerprint recorded before the change. A new roll that is
+  about the player (not the room) must use `player_seed()`.
+* `party` is every seat's public face for the map (name, position, floor, HP, state:
+  map / fight / waiting / won / out); yours comes from `public_state()`, the others will
+  arrive over the network in C2.
+
+### C2 and C3: the shared map and monster-room matchmaking (2026-12-19)
+
+**Protocol 2** (`DDLobbyServer.PROTOCOL`; a server and a game on different protocols refuse each
+other with a clear message, so **the server must be redeployed with this version**: rebuild
+the bundle, scp, `install.sh`). New messages: client `wait {floor, x}`, `unwait`,
+`decline {match}`, `pair_done {match}`; server `paired {match, a, b, host}`,
+`unpaired {match}`. The server is the matchmaker (one authority, so two clients cannot race
+to different pairings): the first waiter queues, the next waiter is paired with the waiting
+player on the nearest floor (the longest waiter on a tie), the lower seat is the host. A
+`decline` or a drop hands the other player back to the queue (on their floor, paired again at
+once if someone is waiting). `pair_done` forgets the pairing.
+
+* **C2, the shared map.** `Net` sends this player's public state (`Run.public_state()`:
+  position, floor, HP, `map / fight / waiting / won / out`) when it changes, at most every 0.25 s
+  and at least every 5 s (so a message that reached a client before it was ready is not lost for
+  good), as an `event` of kind `party`; arrivals go to `Run.set_party_state()`. The run map
+  (`run_map.gd`) draws each other player as a coloured token with their initial beside the room
+  they stand in (a pulsing ring while they wait), and a PLAYERS list under the legend: "floor 4",
+  "in a fight", "waiting for an opponent", "finished the act", "eliminated", "left".
+* **C3, monster rooms.** Entering a **monster** room (not an elite) in a shared run while another
+  player is still in it (`Net.can_pair()`: connected, not out, not finished) puts you in the
+  waiting sheet: "Waiting for an opponent", no timer, one button, **Fight a bot instead**. You are
+  paired with whoever is waiting at *any* monster room, on *any* floor, not just your tile. Elites,
+  and a monster room with nobody else left in the run, are a bot fight at once (and a waiting
+  player whose last possible opponent finishes or leaves is sent to a bot automatically).
+* On `paired`, `Net` sends your **loadout** (`Run.loadout()`: deck, upgrades, commander, relics,
+  Puissance, Armor) to the opponent as a `loadout` event and, when theirs arrives, emits
+  `pvp_ready(opponent)`; the map scene calls `Run.start_pvp(opponent)` and goes to the arena.
+  `Run.pvp` makes **their run the enemy**: `encounter()`, `enemy_ability()`, `enemy_relics()`,
+  `enemy_puissance()` / `enemy_armor()` / `enemy_deck_up()` all come from it, so the arena and the
+  reward screens (take one of their relics, or a card from their deck) work unchanged. It is
+  cleared when you enter the next room.
+* **Until step D, the opponent's side is played by a bot** (a ghost of their deck and commander):
+  both players get a real fight against the other's build, but not against each other live. Step D
+  (lockstep) replaces the bot with the human using the same pairing (`host` = the lower seat) and
+  loadouts. Nothing else in C3 changes then.
+* Tests: `tests/test_matchmaking.gd` (12): pairing, different rooms and floors, cancel, a cancel
+  crossing a pairing, a partner dropping, `pair_done`, waiting before a run exists, the party
+  state on the wire, `can_pair`, loadouts and the hand-over, "bot instead" before and after a
+  pairing, and the arena built from their run. `tools/shot_map.gd` screenshots the shared map and
+  the waiting sheet. `tools/live_check.py` now also checks that the live server pairs two waiters.

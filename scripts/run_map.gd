@@ -54,12 +54,17 @@ const ROOM_NAMES := {"monster": "Monster", "elite": "Elite", "rest": "Campfire",
 const DRAFT_NAMES := {"species": "Species", "cost": "Cost", "type": "Card Type"}
 const TYPE_NAMES := {"troop": "Troop", "building": "Building", "spell": "Spell"}
 ## the draft room's panels and cards
+## One colour per seat, for the other players' tokens and the Players panel.
+const SEAT_COLORS := [Color(0.12, 0.47, 0.86), Color(0.82, 0.22, 0.14), Color(0.31, 0.52, 0.15), Color(0.94, 0.47, 0.1),
+	Color(0.36, 0.25, 0.65), Color(0.86, 0.22, 0.42), Color(0.17, 0.6, 0.47), Color(0.85, 0.68, 0.12)]
+
 const PANEL := Vector2(280.0, 440.0)
 const PANEL_GAP := 50.0
 const DRAFT_CARD := Vector2(300.0, 460.0)
 
 ## what is open over the map: "commander", "blessing" (the picks), "room" (a room
-## that is not a fight), "smith" (the campfire's upgrade, choosing a card), "" (the map)
+## that is not a fight), "smith" (the campfire's upgrade, choosing a card), "waiting"
+## (at a monster room, waiting for another player's fight), "" (the map)
 var mode := ""
 var hover := ""
 var buttons: Array = []
@@ -74,12 +79,16 @@ func _ready() -> void:
 	Settings.ensure()
 	if not Run.active:
 		Run.start()
+	Net.changed.connect(queue_redraw)
+	Net.pvp_ready.connect(_on_pvp_ready)
 	_settle_mode()
 
 
 func _settle_mode() -> void:
 	if Run.picking:
 		mode = "blessing" if Run.picked_commander else "commander"
+	elif Run.waiting:
+		mode = "waiting"
 	elif not Run.room_done or Run.won_run:
 		mode = "room"
 	else:
@@ -89,7 +98,19 @@ func _settle_mode() -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+	# nobody left to be matched with (they finished, were eliminated or left): the
+	# fight is against a bot, as in a solo run
+	if mode == "waiting" and not Net.can_pair() and Net.pending_pair.is_empty():
+		_press("bot_instead")
+		return
 	queue_redraw()
+
+
+## Paired, and the other player's loadout is here: their run is this fight's enemy
+## (a bot plays their deck until the networked match exists).
+func _on_pvp_ready(opponent: Dictionary) -> void:
+	Run.start_pvp(opponent)
+	get_tree().change_scene_to_file(ARENA_SCENE)
 
 
 func my_color() -> Color:
@@ -158,10 +179,19 @@ func _press(id: String) -> void:
 			_settle_mode()
 		"room":
 			var t := Run.enter(int(parts[1]))
+			if t == "monster" and Run.shared and Net.can_pair():
+				# another player is in the run: wait for their fight, as long as it takes
+				Net.begin_monster_wait(Run.pos.y, Run.pos.x)
+				_settle_mode()
+				return
 			if Run.is_fight(t):
 				get_tree().change_scene_to_file(ARENA_SCENE)
 				return
 			_settle_mode()
+		"bot_instead":
+			Net.fight_bot_instead()
+			get_tree().change_scene_to_file(ARENA_SCENE)
+			return
 		"go_on":
 			Run.finish_room()
 			_settle_mode()
@@ -204,9 +234,13 @@ func _draw() -> void:
 	_draw_side_panel()
 	_draw_map()
 	_draw_legend()
+	if Run.shared:
+		_draw_players()
 	_button(Rect2(24, size.y - 58, 150, 36), "Title screen", "title", Color(0.6, 0.62, 0.7))
 	if mode == "blessing":
 		_draw_blessing()
+	elif mode == "waiting":
+		_draw_waiting()
 	elif mode == "room":
 		_draw_room()
 	elif mode == "smith":
@@ -340,6 +374,8 @@ func _draw_map() -> void:
 	_room(bc, "boss", 46.0, Run.won_run, Run.won_run, boss_can, "room:-1" if boss_can else "")
 	# the blessing, floor 0
 	_room(blc, "blessing", BLESS_R, Run.pos.y < 0, Run.pos.y >= 0, false, "")
+	if Run.shared:
+		_draw_party_tokens()
 	# floor numbers down the sheet's left edge
 	for y in range(-1, Run.FLOORS):
 		var fy := row_y(y)
@@ -359,6 +395,93 @@ func _draw_map() -> void:
 		var tr := Rect2(p.x - tw * 0.5, p.y - 22, tw, 26)
 		draw_rect(tr, Color(0.12, 0.1, 0.14, 0.92))
 		draw_string(font, Vector2(tr.position.x, tr.position.y + 19), label, HORIZONTAL_ALIGNMENT_CENTER, tw, 16, GOLD)
+
+
+## The other players' tokens on the map (a coloured dot with their initial, beside the
+## room they stand in; at the start they sit by the blessing).
+func _draw_party_tokens() -> void:
+	var seen := {}
+	for p in Run.party:
+		if int(p["seat"]) == Run.seat:
+			continue
+		var at: Vector2i = p["pos"]
+		var key := "%d:%d" % [at.x, at.y]
+		var k := int(seen.get(key, 0))
+		seen[key] = k + 1
+		var room := room_pos(at.y, at.x) if at.y >= 0 else room_pos(-1, 0)
+		var c := room + Vector2(-ROOM_R - 14.0 - float(k) * 26.0, -ROOM_R * 0.4)
+		var col: Color = SEAT_COLORS[int(p["seat"]) % SEAT_COLORS.size()]
+		draw_circle(c, 13.0, Color(1, 1, 1))
+		draw_circle(c, 11.0, col)
+		var initial := String(p["name"]).substr(0, 1).to_upper()
+		draw_string(font, Vector2(c.x - 13.0, c.y + 5.0), initial, HORIZONTAL_ALIGNMENT_CENTER, 26.0, 14, Color(1, 1, 1))
+		if String(p["state"]) == "waiting":
+			draw_arc(c, 16.0 + sin(clock * 5.0) * 2.0, 0.0, TAU, 24, col.lightened(0.2), 2.0, true)
+
+
+func _state_text(p: Dictionary) -> String:
+	if Net.client != null:
+		for s in Net.client.seats:
+			if int(s["seat"]) == int(p["seat"]) and not bool(s["connected"]):
+				return "left"
+	var at: Vector2i = p["pos"]
+	match String(p["state"]):
+		"waiting":
+			return "waiting for an opponent"
+		"fight":
+			return "in a fight"
+		"won":
+			return "finished the act"
+		"out":
+			return "eliminated"
+	return "choosing a start" if at.y < 0 else "floor %d" % (at.y + 1)
+
+
+## The PLAYERS list, down the right under the legend.
+func _draw_players() -> void:
+	var x := SHEET.end.x + 40
+	var y := 700.0
+	draw_string(font, Vector2(x, y), "PLAYERS", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, GOLD)
+	y += 14
+	for p in Run.party:
+		var col: Color = SEAT_COLORS[int(p["seat"]) % SEAT_COLORS.size()]
+		var me := int(p["seat"]) == Run.seat
+		var row: Dictionary = p
+		if me:
+			row = Run.public_state()
+			row["seat"] = Run.seat
+		y += 28
+		draw_circle(Vector2(x + 10, y - 6), 9.0, col)
+		draw_string(font, Vector2(x + 30, y), String(p["name"]) + ("  (you)" if me else ""), HORIZONTAL_ALIGNMENT_LEFT, 250, 16, TEXT)
+		draw_string(font, Vector2(x + 30, y + 15), _state_text(row), HORIZONTAL_ALIGNMENT_LEFT, 260, 13, TEXT.darkened(0.3))
+		y += 14
+
+
+## Over the map while standing at a monster room that waits for another player.
+func _draw_waiting() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.04, 0.06, 0.62))
+	var box := Rect2(size.x * 0.5 - 330, 270, 660, 420)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.13, 0.19)
+	sb.border_color = GOLD.darkened(0.3)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 14
+	draw_style_box(sb, box)
+	var mid := box.get_center().x
+	draw_circle(Vector2(mid, box.position.y + 70), 34, PAPER)
+	_mark(Vector2(mid, box.position.y + 70), "monster", 21.0, INK)
+	var dots := ".".repeat(int(clock * 2.0) % 4)
+	var found: bool = not Net.pending_pair.is_empty()
+	var title := "Opponent found" if found else "Waiting for an opponent"
+	draw_string(font, Vector2(box.position.x, box.position.y + 150), title + ("" if found else dots), HORIZONTAL_ALIGNMENT_CENTER,
+		box.size.x, 30, GOLD)
+	var body := "Getting ready to fight them..." if found else "You will fight another player as soon as one of them picks a monster room too, on any floor. Take as long as you like."
+	if Net.status != "":
+		body = Net.status + "\n\n" + body
+	_para(body, Rect2(box.position.x + 60, box.position.y + 176, box.size.x - 120, 130), 18, TEXT)
+	_button(Rect2(mid - 150, box.end.y - 90, 300, 54), "Fight a bot instead", "bot_instead", Color(0.6, 0.75, 0.95), 20)
 
 
 func _walked(a: Vector2i, b: Vector2i) -> bool:

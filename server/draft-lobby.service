@@ -1,0 +1,23 @@
+[Unit]
+Description=Draft Quadrint lobby server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=draft
+Group=draft
+Environment=HOME=/var/lib/draft
+WorkingDirectory=/opt/draft/server
+ExecStart=/opt/draft/godot --headless --path /opt/draft/server --script res://server_main.gd -- --port=8910 --bind=127.0.0.1
+Restart=always
+RestartSec=2
+# the lobby server needs to write only its own import cache and logs
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/draft/server /var/lib/draft
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

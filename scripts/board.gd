@@ -96,3 +96,43 @@ static func footprint_layout(t: Vector2i, fp: Array) -> Dictionary:
 				tiles.append(nt)
 	var center := tile_center(float(t.x) + 0.5 - float(fw - 1) * 0.5, float(t.y) + 0.5 - float(fh - 1) * 0.5)
 	return {"tiles": tiles, "center": center}
+
+
+## The 16 compass directions (every 22.5 degrees from +x, y down) as exact
+## constants: sin / cos / atan2 differ in the last bit between platforms (a
+## desktop and a web build), so a direction that feeds the fight must not come
+## from them.
+const DIRS16 := [
+	Vector2(1.0, 0.0),
+	Vector2(0.9238795325112867, 0.3826834323650898),
+	Vector2(0.7071067811865476, 0.7071067811865476),
+	Vector2(0.3826834323650898, 0.9238795325112867),
+	Vector2(0.0, 1.0),
+	Vector2(-0.3826834323650898, 0.9238795325112867),
+	Vector2(-0.7071067811865476, 0.7071067811865476),
+	Vector2(-0.9238795325112867, 0.3826834323650898),
+	Vector2(-1.0, 0.0),
+	Vector2(-0.9238795325112867, -0.3826834323650898),
+	Vector2(-0.7071067811865476, -0.7071067811865476),
+	Vector2(-0.3826834323650898, -0.9238795325112867),
+	Vector2(0.0, -1.0),
+	Vector2(0.3826834323650898, -0.9238795325112867),
+	Vector2(0.7071067811865476, -0.7071067811865476),
+	Vector2(0.9238795325112867, -0.3826834323650898),
+]
+
+
+## `dir` snapped to the nearest of the 16 directions, by the largest dot product
+## (a tie goes to the lower index); only + - * on exact values, so every machine
+## picks the same one. Zero gives straight up.
+static func snap16(dir: Vector2) -> Vector2:
+	if dir.length() < 0.001:
+		return Vector2(0, -1)
+	var best := 0
+	var best_dot := -INF
+	for k in 16:
+		var d: float = dir.dot(DIRS16[k])
+		if d > best_dot:
+			best_dot = d
+			best = k
+	return DIRS16[best]

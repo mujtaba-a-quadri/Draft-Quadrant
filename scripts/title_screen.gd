@@ -16,7 +16,8 @@ extends Control
 
 const ARENA_SCENE := "res://scenes/arena.tscn"
 const MAP_SCENE := "res://scenes/run_map.tscn"
-const SKIP_FLAGS := ["--match", "--run", "--botsim=", "--botsim3=", "--botsim3v2=", "--replay=", "--scenario=", "--shots=", "--demo"]
+const LOBBY_SCENE := "res://scenes/lobby.tscn"
+const SKIP_FLAGS := ["--match", "--mathprobe", "--netprobe=", "--referee=", "--golden=", "--run", "--botsim=", "--botsim3=", "--botsim3v2=", "--replay=", "--scenario=", "--shots=", "--demo"]
 
 ## Graph paper: a minor line every CELL px, a major one every MAJOR cells.
 const CELL := 25.0
@@ -61,6 +62,8 @@ var preview: Control = null
 ## the options page is open (drawn in place of the plane, like the collection)
 var options_open := false
 var exit_hover := false
+## the small ONLINE chip, bottom left (host or join a lobby)
+var online_hover := false
 ## the volume slider being dragged: 0 sound effects, 1 music, -1 none
 var drag_slider := -1
 var opt_hover := ""
@@ -84,8 +87,8 @@ func _process(delta: float) -> void:
 	var k: float = clampf(delta * LIFT_RATE, 0.0, 1.0)
 	var plane := collection == null and not options_open
 	for i in 4:
-		lift[i] = lerpf(float(lift[i]), 1.0 if (i == hover and plane and not exit_hover) else 0.0, k)
-	var pointing: bool = (plane and (hover >= 0 or exit_hover)) or (options_open and opt_hover != "")
+		lift[i] = lerpf(float(lift[i]), 1.0 if (i == hover and plane and not exit_hover and not online_hover) else 0.0, k)
+	var pointing: bool = (plane and (hover >= 0 or exit_hover or online_hover)) or (options_open and opt_hover != "")
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if pointing else Control.CURSOR_ARROW
 	queue_redraw()
 
@@ -132,10 +135,13 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		exit_hover = exit_rect().has_point(event.position)
-		hover = -1 if exit_hover else quad_at(event.position)
+		online_hover = online_rect().has_point(event.position)
+		hover = -1 if (exit_hover or online_hover) else quad_at(event.position)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if exit_rect().has_point(event.position):
 			get_tree().quit()
+		elif online_rect().has_point(event.position):
+			get_tree().change_scene_to_file(LOBBY_SCENE)
 		else:
 			var i := quad_at(event.position)
 			if i >= 0:
@@ -200,6 +206,11 @@ func _choose(i: int) -> void:
 ## The small exit sign, bottom right, over the OPTIONS quadrant.
 func exit_rect() -> Rect2:
 	return Rect2(size.x - 192.0, size.y - 108.0, 168.0, 84.0)
+
+
+## The ONLINE chip, bottom left, over the COLLECTION quadrant: host or join a lobby.
+func online_rect() -> Rect2:
+	return Rect2(24.0, size.y - 108.0, 168.0, 84.0)
 
 
 ## An emergency-exit sign: arrow and EXIT on the left, a running figure leaving
@@ -577,6 +588,7 @@ func _draw() -> void:
 	_draw_axes()
 	_draw_title_circle()
 	_draw_exit_sign(exit_rect(), exit_hover)
+	_draw_chip(online_rect(), "ONLINE", axis_y, online_hover)
 
 
 ## Graph paper over `r`, lines anchored on the origin so every panel lines up.

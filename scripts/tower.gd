@@ -1,6 +1,9 @@
 class_name DDTower
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 var team: int = 0
 var area: Node2D = null
 var max_hp := 250.0

@@ -1,5 +1,8 @@
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 ## The Ballista Matriarch (the ballista spider): the first elite encounter (NOTES §9).
 ##
 ## She stands in for all three enemy towers. To everything else in the game she
@@ -429,7 +432,7 @@ func _river_end() -> float:
 ## Half-width in tiles of the pool `s` tiles from her mouth (pool part only).
 func _pool_half(s: float) -> float:
 	var pl: float = float(cfg["pool_len"])
-	return float(cfg["pool_wide"]) * (0.55 + 0.45 * sin(PI * clampf(s / pl, 0.0, 1.0)))
+	return float(cfg["pool_wide"]) * (0.55 + 0.45 * DDMath.sin(PI * clampf(s / pl, 0.0, 1.0)))
 
 
 ## How far either branch of the stream sits from the middle `s` tiles down: they
@@ -437,7 +440,7 @@ func _pool_half(s: float) -> float:
 func _branch_off(s: float) -> float:
 	var pl: float = float(cfg["pool_len"])
 	var k: float = clampf((s - pl) / maxf(0.1, ooze_len - pl), 0.0, 1.0)
-	return 0.32 * sin(PI * k) + 0.05 * sin(s * 7.0)
+	return 0.32 * DDMath.sin(PI * k) + 0.05 * DDMath.sin(s * 7.0)
 
 
 ## Is a body at `at` (radius r tiles) standing in the wet part of the pool or

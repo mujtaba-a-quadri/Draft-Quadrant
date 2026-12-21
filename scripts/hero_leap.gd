@@ -30,7 +30,7 @@ func sim_tick(delta: float) -> void:
 	if is_instance_valid(target):
 		to = target.position
 	var f := clampf(clock / dur, 0.0, 1.0)
-	position = from.lerp(to, f) - Vector2(0, sin(f * PI) * peak)
+	position = from.lerp(to, f) - Vector2(0, DDMath.sin(f * PI) * peak)
 	queue_redraw()
 	if f >= 1.0 and not landed:
 		landed = true

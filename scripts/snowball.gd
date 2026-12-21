@@ -103,7 +103,7 @@ func sim_tick(delta: float) -> void:
 	if phase == P.FLY:
 		fly_t += delta
 		var f: float = clampf(fly_t / maxf(fly_time, 0.01), 0.0, 1.0)
-		position = launch_from.lerp(land_to, f) - Vector2(0.0, sin(f * PI) * ARC_LIFT)
+		position = launch_from.lerp(land_to, f) - Vector2(0.0, DDMath.sin(f * PI) * ARC_LIFT)
 		queue_redraw()
 		if f >= 1.0:
 			# landed: now it is one tile of packed snow and starts to gather

@@ -99,6 +99,26 @@ const REST_HEAL := 0.6
 
 var active := false
 var run_seed := 0
+## Seats (step C1). One run can be shared by up to 8 people: they all get the same
+## map and the same room encounters (both come from `run_seed`), and each has its
+## own picks, deck, relics, HP and offers (rolled from `player_seed()`). A solo run
+## is seat 0 of one, and `player_seed()` is then `run_seed`, so it is what it always was.
+var seat := 0
+## The seats that are people (the rest of the lobby's seats are bots), in seat order.
+var humans: Array = [0]
+## Every seat's public face, for the map: [{seat, name, pos: Vector2i, floor, hp, state}].
+## `state` is "map", "fight", "waiting", "won", or "out". Yours is kept in step by
+## `public_state()`; the others arrive over the network (C2).
+var party: Array = []
+var shared := false
+## Standing at a monster room, waiting for another player's fight (C3). Shown to the
+## others as the state "waiting".
+var waiting := false
+## When this fight is another player's run (the pairing in C3): their loadout, which
+## stands in for the room's encounter, commander, relics and scaling until the fight
+## is over. {name, seat, deck, deck_up, ability, relics, puissance, armor}. The fight
+## is played by a bot with their deck until the networked match (step D) replaces it.
+var pvp: Dictionary = {}
 var deck: Array = []
 ## parallel to `deck`: true for an upgraded copy ("<name>+")
 var deck_up: Array = []
@@ -180,6 +200,13 @@ func start(p_seed: int = -1) -> void:
 		rng.randomize()
 	run_seed = rng.randi() if p_seed < 0 else p_seed
 	active = true
+	# a plain start is a solo run; start_shared() sets the seats after this
+	seat = 0
+	shared = false
+	humans = [0]
+	party = []
+	waiting = false
+	pvp = {}
 	deck = STARTER_DECK.duplicate()
 	deck_up = []
 	deck_up.resize(deck.size())
@@ -224,6 +251,92 @@ func start(p_seed: int = -1) -> void:
 
 func stop() -> void:
 	active = false
+	waiting = false
+	pvp = {}
+	shared = false
+	seat = 0
+	humans = [0]
+	party = []
+
+
+## Start the run everyone in a lobby plays: the same `p_seed` for all, this
+## client's seat `p_seat`, the people at `p_humans` (seat numbers, with `p_names`
+## alongside). Single-player never calls this.
+func start_shared(p_seed: int, p_seat: int, p_humans: Array, p_names: Array) -> void:
+	start(p_seed)
+	shared = true
+	seat = p_seat
+	humans = p_humans.duplicate()
+	party = []
+	for i in humans.size():
+		party.append({"seat": int(humans[i]), "name": String(p_names[i]) if i < p_names.size() else "Player %d" % (i + 1),
+			"pos": Vector2i(-1, -1), "floor": 0, "hp": COMMANDER_MAX, "state": "map"})
+	# a seat's default commander is its own roll (the picks screen lets them change it)
+	if seat > 0 and not picked_commander:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash("ability:%d" % player_seed())
+		var old := String(RELIC_DB.starter_for(ability))
+		relics.erase(old)
+		ability = String(Arena.ABILITIES[rng.randi() % Arena.ABILITIES.size()])
+		_give_starter()
+
+
+## What this player's offers, relic awards and rewards are rolled from. Seat 0 (and a
+## solo run) uses the run seed itself; the other seats get seeds of their own, so two
+## players in the same room are not offered the same things.
+func player_seed() -> int:
+	if seat == 0:
+		return run_seed
+	return absi(hash("seat:%d:%d" % [run_seed, seat])) % 2000000000
+
+
+## This player's public face, as the others see it on the map.
+func public_state(p_state := "") -> Dictionary:
+	var st := p_state
+	if st == "":
+		st = "out" if over and not won_run else ("won" if won_run else ("waiting" if waiting else ("map" if room_done else "fight")))
+	return {"seat": seat, "pos": pos, "floor": floor_index, "hp": commander_hp, "state": st}
+
+
+## Another seat's public state arrived (or yours changed): keep the party current.
+func set_party_state(p_seat: int, state: Dictionary) -> void:
+	for p in party:
+		if int(p["seat"]) == p_seat:
+			for k in state:
+				if k != "seat":
+					p[k] = state[k]
+			return
+
+
+func is_solo() -> bool:
+	return not shared or humans.size() <= 1
+
+
+## What another player fights you with: this run's deck, commander, relics and scaling.
+func loadout(p_name: String) -> Dictionary:
+	return {"name": p_name, "seat": seat, "deck": deck.duplicate(), "deck_up": deck_up.duplicate(), "ability": ability,
+		"relics": relics.duplicate(), "puissance": puissance, "armor": armor}
+
+
+## The room's fight is against another player's run: this fight's enemy is `opponent`
+## (a loadout from `loadout()`), whatever the room would have drawn.
+func start_pvp(opponent: Dictionary) -> void:
+	pvp = opponent.duplicate(true)
+	pvp["name"] = String(pvp.get("name", "Player"))
+	waiting = false
+
+
+## Enemy scaling and upgrades for the arena: a player opponent brings their own.
+func enemy_puissance() -> float:
+	return float(pvp["puissance"]) if not pvp.is_empty() else elite_scaling()
+
+
+func enemy_armor() -> float:
+	return float(pvp["armor"]) if not pvp.is_empty() else elite_scaling()
+
+
+func enemy_deck_up() -> Array:
+	return (pvp["deck_up"] as Array).duplicate() if not pvp.is_empty() else []
 
 
 # ----------------------------------------------------------------- the picks
@@ -249,7 +362,7 @@ func _give_starter() -> void:
 func blessing_options() -> Array:
 	var all: Array = BLESSINGS.duplicate()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("bless:%d" % run_seed)
+	rng.seed = hash("bless:%d" % player_seed())
 	_shuffle(all, rng)
 	return all.slice(0, BLESSING_OFFER)
 
@@ -262,7 +375,7 @@ func choose_blessing(id: String) -> bool:
 	blessing = id
 	blessing_got = []
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("blessgot:%d:%s" % [run_seed, id])
+	rng.seed = hash("blessgot:%d:%s" % [player_seed(), id])
 	match id:
 		"relic":
 			_award_relic("blessing")
@@ -293,7 +406,7 @@ func choose_blessing(id: String) -> bool:
 func blessing_cards() -> Array:
 	var pool: Array = draft_pool()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("blesscards:%d" % run_seed)
+	rng.seed = hash("blesscards:%d" % player_seed())
 	_shuffle(pool, rng)
 	return pool.slice(0, mini(REWARD_CHOICES, pool.size()))
 
@@ -496,6 +609,8 @@ func enter(x: int) -> String:
 	if not next_rooms().has(x):
 		return ""
 	pos = Vector2i(x, pos.y + 1)
+	pvp = {}
+	waiting = false
 	floor_index = pos.y
 	path.append(pos)
 	room_done = false
@@ -649,7 +764,7 @@ func draft_options() -> Array:
 	if kind == "type":
 		return good
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("draftopt:%d:%d:%d" % [run_seed, pos.y, pos.x])
+	rng.seed = hash("draftopt:%d:%d:%d" % [player_seed(), pos.y, pos.x])
 	_shuffle(good, rng)
 	var out := good.slice(0, mini(DRAFT_OPTIONS, good.size()))
 	if kind == "cost":
@@ -671,7 +786,7 @@ func draft_cards() -> Array:
 		return []
 	var pool := draft_cards_for(draft_kind(), draft_pick)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("draftcards:%d:%d:%d:%s" % [run_seed, pos.y, pos.x, draft_pick])
+	rng.seed = hash("draftcards:%d:%d:%d:%s" % [player_seed(), pos.y, pos.x, draft_pick])
 	_shuffle(pool, rng)
 	return pool.slice(0, mini(DRAFT_CARDS, pool.size()))
 
@@ -724,6 +839,8 @@ func encounter_at(y: int, x: int) -> Dictionary:
 	var t := room_type_at(y, x)
 	if not is_fight(t):
 		return {}
+	if not pvp.is_empty() and y == pos.y and x == pos.x:
+		return {"type": "battle", "name": "%s's run" % String(pvp["name"]), "deck": (pvp["deck"] as Array).duplicate(), "pvp": true}
 	var rng := RandomNumberGenerator.new()
 	# hashed, so neighbouring run seeds do not draw in lockstep
 	rng.seed = hash("room:%d:%d:%d" % [run_seed, y, x])
@@ -743,6 +860,8 @@ func encounter_at(y: int, x: int) -> Dictionary:
 ## The enemy's commander for this fight: one of the others in the pool, seeded
 ## by the run and the room (the same one every time it is asked for).
 func enemy_ability() -> String:
+	if not pvp.is_empty():
+		return String(pvp["ability"])
 	var rest: Array = Arena.ABILITIES.duplicate()
 	rest.erase(ability)
 	var rng := RandomNumberGenerator.new()
@@ -753,7 +872,7 @@ func enemy_ability() -> String:
 ## The seed this fight's decks are shuffled from (same run seed, same room,
 ## same opening hands).
 func deck_seed() -> int:
-	return int(run_seed % 1000000) * 16 + floor_index
+	return int(run_seed % 1000000) * 16 + floor_index + seat * 7919
 
 
 ## Called by the arena exactly once, when the match ends. `sides` is your two
@@ -803,7 +922,7 @@ func _award_relic(why: String) -> void:
 	if pool.is_empty():
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("relic:%d:%d:%d:%s" % [run_seed, pos.y, pos.x, why])
+	rng.seed = hash("relic:%d:%d:%d:%s" % [player_seed(), pos.y, pos.x, why])
 	var id := String(pool[rng.randi_range(0, pool.size() - 1)])
 	relics.append(id)
 	last["relic"] = id
@@ -842,7 +961,7 @@ func reward_choices() -> Array:
 	var n := REWARD_CHOICES + (1 if fueled_now() else 0)
 	var pool: Array = draft_pool()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(run_seed % 1000000) * 31 + floor_index * 7 + 3 + pos.x * 1009
+	rng.seed = int(player_seed() % 1000000) * 31 + floor_index * 7 + 3 + pos.x * 1009
 	for i in range(pool.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var tmp = pool[i]
@@ -912,6 +1031,8 @@ func floor_number() -> int:
 ## from the award pool (seeded by the run and the room, so the same every time
 ## it is asked). Elites bring none: they scale instead (elite_scaling).
 func enemy_relics() -> Array:
+	if not pvp.is_empty():
+		return (pvp["relics"] as Array).duplicate()
 	var e := encounter()
 	if e.is_empty() or String(e.get("type", "")) == "elite":
 		return []
@@ -921,7 +1042,7 @@ func enemy_relics() -> Array:
 		out.append(own)
 	var pool: Array = RELIC_DB.award_pool()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("erelic:%d:%d:%d" % [run_seed, pos.y, pos.x])
+	rng.seed = hash("erelic:%d:%d:%d" % [player_seed(), pos.y, pos.x])
 	for i in range(pool.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var tmp = pool[i]
@@ -997,7 +1118,7 @@ func gamble_reward() -> bool:
 	if not can_gamble():
 		return false
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("gamble:%d:%d:%d" % [run_seed, pos.y, pos.x])
+	rng.seed = hash("gamble:%d:%d:%d" % [player_seed(), pos.y, pos.x])
 	var won := rng.randf() < 0.5
 	gambled = 2 if won else 1
 	if not won:

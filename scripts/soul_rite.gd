@@ -49,11 +49,11 @@ func _lay_out(n: int, ring: int) -> void:
 	if n <= ring:
 		n_ring = n
 		for i in n:
-			slots.append(Vector2.from_angle(-PI * 0.5 + TAU * float(i) / float(n)) * radius_px)
+			slots.append(DDMath.from_angle(-PI * 0.5 + TAU * float(i) / float(n)) * radius_px)
 		return
 	n_ring = ring
 	for i in ring:
-		slots.append(Vector2.from_angle(-PI * 0.5 + TAU * float(i) / float(ring)) * radius_px)
+		slots.append(DDMath.from_angle(-PI * 0.5 + TAU * float(i) / float(ring)) * radius_px)
 	var left := n - ring
 	var tips := _tips()
 	# the five points
@@ -94,7 +94,7 @@ func _lay_out(n: int, ring: int) -> void:
 func _tips() -> Array:
 	var out: Array = []
 	for k in 5:
-		out.append(Vector2.from_angle(-PI * 0.5 + TAU * float(k) / 5.0) * radius_px * STAR_IN)
+		out.append(DDMath.from_angle(-PI * 0.5 + TAU * float(k) / 5.0) * radius_px * STAR_IN)
 	return out
 
 

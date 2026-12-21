@@ -1,5 +1,8 @@
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 ## The South Sea Kraken: the second elite encounter (NOTES §10).
 ##
 ## Phase 1: five tentacles (scripts/kraken_arm.gd) stand in for the enemy towers.
@@ -226,7 +229,7 @@ func _spew() -> void:
 	var n: int = int(cfg["orb_count"])
 	for i in n:
 		var spread: float = (float(i) - float(n - 1) * 0.5) * 0.6
-		orbs.append({"pos": _mouth(), "dir": fwd.rotated(spread), "big": true, "t": 0.0})
+		orbs.append({"pos": _mouth(), "dir": DDMath.rotated(fwd, spread), "big": true, "t": 0.0})
 	arena.banner_flash("The Kraken spews red orbs!")
 
 
@@ -241,10 +244,10 @@ func _tick_orbs(delta: float) -> void:
 		o["t"] = float(o["t"]) + delta
 		var target: Node = _nearest_to(o["pos"])
 		if target != null:
-			var want: float = (target.position - o["pos"]).angle()
-			var cur: float = o["dir"].angle()
+			var want: float = DDMath.angle_of((target.position - o["pos"]))
+			var cur: float = DDMath.angle_of(o["dir"])
 			var turn: float = float(cfg["orb_turn"] if big else cfg["small_turn"]) * delta
-			o["dir"] = Vector2.from_angle(cur + clampf(angle_difference(cur, want), -turn, turn))
+			o["dir"] = DDMath.from_angle(cur + clampf(angle_difference(cur, want), -turn, turn))
 		# big ones leave the mouth slowly and pick up speed over the first second
 		var speed: float = float(cfg["orb_speed"]) * clampf(0.35 + float(o["t"]) * 0.65, 0.0, 1.0) if big else float(cfg["small_speed"])
 		o["pos"] = o["pos"] + o["dir"] * speed * tile * delta
@@ -267,7 +270,7 @@ func _burst_orb(o: Dictionary, born: Array) -> void:
 	var n: int = rng.randi_range(int(cfg["orb_split_min"]), int(cfg["orb_split_max"]))
 	var a0: float = rng.randf() * TAU
 	for i in n:
-		born.append({"pos": o["pos"], "dir": Vector2.from_angle(a0 + TAU * float(i) / float(n)), "big": false, "t": 0.0})
+		born.append({"pos": o["pos"], "dir": DDMath.from_angle(a0 + TAU * float(i) / float(n)), "big": false, "t": 0.0})
 
 
 func _nearest_to(at: Vector2) -> Node:

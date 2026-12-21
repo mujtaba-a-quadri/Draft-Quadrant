@@ -1,5 +1,8 @@
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 ## One tentacle of the South Sea Kraken (NOTES §10). Like the spider it duck-types
 ## a tower: it sits in arena.towers (not a crown), so troops walk at it and hit it
 ## like any tower. No class_name; scripts/kraken.gd preloads it.
@@ -305,7 +308,7 @@ func _spin() -> void:
 
 ## Where the tip is p of the way through the spin (it coils 0.9 rad back first).
 func _spin_dir(p: float) -> Vector2:
-	return Vector2.from_angle(aim.angle() - 0.9 + (TAU + 0.9) * p)
+	return DDMath.from_angle(DDMath.angle_of(aim) - 0.9 + (TAU + 0.9) * p)
 
 
 func _shoot() -> void:

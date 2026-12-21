@@ -90,7 +90,7 @@ func _decide() -> void:
 	var weights: Array = []
 	var total := 0.0
 	for j in k:
-		var w: float = exp(float(scored[j]["score"]) / 1.6)
+		var w: float = DDMath.exp(float(scored[j]["score"]) / 1.6)
 		weights.append(w)
 		total += w
 	var roll := rng.randf() * total
@@ -344,7 +344,7 @@ func _jitter(pos: Vector2, radius_tiles: float) -> Vector2:
 	var r: float = radius_tiles * float(arena.TILE)
 	var a := rng.randf() * TAU
 	var d := sqrt(rng.randf()) * r
-	return pos + Vector2(cos(a), sin(a)) * d
+	return pos + Vector2(DDMath.cos(a), DDMath.sin(a)) * d
 
 
 # ------------------------------------------------------------------ scoring

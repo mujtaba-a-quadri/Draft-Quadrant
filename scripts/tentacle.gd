@@ -1,6 +1,9 @@
 class_name DDTentacle
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 ## Hero ability "Tentacle" (and the kraken's burrowing arms): bursts out of the
 ## ground under the enemy unit with the most HP, coils round it and holds it in
 ## place for 4 s, squeezing for `dmg` on the grab and every `interval` after. The

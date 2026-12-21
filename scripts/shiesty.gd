@@ -1,6 +1,9 @@
 class_name DDShiesty
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 ## Hero ability "Shiesty": leaps from your king tower onto the enemy tower with
 ## the most HP (leftmost on ties), hits it once and steals 1 gold. Then it runs
 ## home — reaching your tower keeps the gold, dying hands it back.
@@ -121,7 +124,7 @@ func sim_tick(delta: float) -> void:
 		if is_instance_valid(target_tower):
 			to = target_tower.position
 		var f := clampf(clock / land_time, 0.0, 1.0)
-		position = from.lerp(to, f) - Vector2(0, sin(f * PI) * 80.0)
+		position = from.lerp(to, f) - Vector2(0, DDMath.sin(f * PI) * 80.0)
 		queue_redraw()
 		if f >= 1.0:
 			_land()
@@ -367,7 +370,7 @@ func _launch_offset() -> Vector2:
 	else:
 		var start: Vector2 = home_tower.position + DDArt.commander_toss_hand(r_c, face, 1.0)
 		var g: float = clampf((clock - DDArt.TOSS_SCOOP) / maxf(0.05, land_time - DDArt.TOSS_SCOOP), 0.0, 1.0)
-		at = start.lerp(to, g) - Vector2(0, sin(g * PI) * 80.0)
+		at = start.lerp(to, g) - Vector2(0, DDMath.sin(g * PI) * 80.0)
 	return at - position
 
 

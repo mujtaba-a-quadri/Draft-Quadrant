@@ -1,6 +1,9 @@
 class_name DDUnit
 extends Node2D
 
+## Stable id for fight tie-breaks, handed out at creation (never get_instance_id()).
+var sim_uid: int = DDMatchSim.alloc_uid()
+
 ## Troop primitive: a small state machine plus the shared combat systems.
 ##
 ##   states    IDLE / APPROACH / ATTACK / STUNNED / SLIDING
@@ -1513,7 +1516,7 @@ func _tick_roll(delta: float) -> void:
 	if roll_level < max_level and roll_timer >= float(roll_cfg["interval"]):
 		roll_timer = 0.0
 		roll_level += 1
-		speed = ground_speed * pow(float(roll_cfg["speed_mult"]), float(roll_level))
+		speed = ground_speed * DDMath.pow(float(roll_cfg["speed_mult"]), float(roll_level))
 	if roll_level >= max_level:
 		trail_t -= delta
 		if trail_t <= 0.0:
@@ -1703,7 +1706,7 @@ func _spray_pulse() -> void:
 		# edge to edge, the way reach is measured
 		if arena.gap_between(position, e.position, radius_t, float(e.get_radius_t())) > length:
 			continue
-		if d > 0.3 and absf(spray_dir.angle_to(to)) > half + atan2(float(e.get_radius_t()), maxf(d, 0.1)):
+		if d > 0.3 and absf(DDMath.angle_to(spray_dir, to)) > half + DDMath.atan2(float(e.get_radius_t()), maxf(d, 0.1)):
 			continue
 		arena.deal_damage(e, dmg, position, self)
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_burn"):
@@ -1824,7 +1827,7 @@ static func _beat(k: float, a: float, b: float) -> float:
 func _gulp_pose(k: float) -> Dictionary:
 	var gape := 0.0
 	if k < GULP_BITE:
-		gape = sin(k / GULP_BITE * PI)
+		gape = DDMath.sin(k / GULP_BITE * PI)
 	elif k < GULP_LAND:
 		gape = _beat(k, 0.6, 0.7)
 	else:
@@ -1845,7 +1848,7 @@ func _gulp_toss(k: float) -> float:
 	if k < up_at or k > 0.3:
 		return 0.0
 	if k < top:
-		return 0.85 * ease((k - up_at) / (top - up_at), 0.4)
+		return 0.85 * DDMath.ease((k - up_at) / (top - up_at), 0.4)
 	return 0.85 * (1.0 - _beat(k, top, 0.3))
 
 
@@ -1993,13 +1996,13 @@ func _begin_dodge() -> void:
 	dodge_center = target.position
 	dodge_start_r = position.distance_to(dodge_center)
 	dodge_radius = dodge_start_r + float(dodge_cfg["back"]) * arena.TILE
-	dodge_angle0 = (position - dodge_center).angle()
+	dodge_angle0 = DDMath.angle_of((position - dodge_center))
 	if not dodge_picked:
 		dodge_picked = true
 		var sweep := deg_to_rad(float(dodge_cfg["sweep_deg"]))
 		var outer: Vector2 = arena.board_rect().get_center()
-		var plus: Vector2 = dodge_center + Vector2(cos(dodge_angle0 + sweep), sin(dodge_angle0 + sweep)) * dodge_radius
-		var minus: Vector2 = dodge_center + Vector2(cos(dodge_angle0 - sweep), sin(dodge_angle0 - sweep)) * dodge_radius
+		var plus: Vector2 = dodge_center + Vector2(DDMath.cos(dodge_angle0 + sweep), DDMath.sin(dodge_angle0 + sweep)) * dodge_radius
+		var minus: Vector2 = dodge_center + Vector2(DDMath.cos(dodge_angle0 - sweep), DDMath.sin(dodge_angle0 - sweep)) * dodge_radius
 		dodge_sign = 1.0 if plus.distance_to(outer) > minus.distance_to(outer) else -1.0
 
 
@@ -2011,12 +2014,12 @@ func _tick_dodge(delta: float) -> void:
 	var back_time: float = total * 0.3
 	if dodge_t <= back_time:
 		var f: float = dodge_t / back_time
-		var r: float = lerpf(dodge_start_r, dodge_radius, ease(f, 0.4))
-		position = dodge_center + Vector2(cos(dodge_angle0), sin(dodge_angle0)) * r
+		var r: float = lerpf(dodge_start_r, dodge_radius, DDMath.ease(f, 0.4))
+		position = dodge_center + Vector2(DDMath.cos(dodge_angle0), DDMath.sin(dodge_angle0)) * r
 	else:
 		var f: float = clampf((dodge_t - back_time) / (total - back_time), 0.0, 1.0)
-		var ang: float = dodge_angle0 + dodge_sign * deg_to_rad(float(dodge_cfg["sweep_deg"])) * ease(f, 0.6)
-		position = dodge_center + Vector2(cos(ang), sin(ang)) * dodge_radius
+		var ang: float = dodge_angle0 + dodge_sign * deg_to_rad(float(dodge_cfg["sweep_deg"])) * DDMath.ease(f, 0.6)
+		position = dodge_center + Vector2(DDMath.cos(ang), DDMath.sin(ang)) * dodge_radius
 		var dir := position - dodge_center
 		if absf(dir.x) > 1.0:
 			facing = signf(dir.x)
@@ -2030,7 +2033,7 @@ func _penny_hop() -> float:
 	var total: float = maxf(0.1, float(dodge_cfg["time"]))
 	var back_time: float = total * 0.3
 	if dodge_t <= back_time:
-		return sin(dodge_t / back_time * PI) * float(arena.TILE) * 0.5
+		return DDMath.sin(dodge_t / back_time * PI) * float(arena.TILE) * 0.5
 	return 0.0
 
 
@@ -2156,7 +2159,7 @@ func _tick_jump(delta: float) -> void:
 	var total: float = maxf(0.1, float(dodge_cfg.get("jump_time", 0.35)))
 	jump_t += delta
 	var f: float = clampf(jump_t / total, 0.0, 1.0)
-	position = jump_from.lerp(jump_to, ease(f, 0.35))
+	position = jump_from.lerp(jump_to, DDMath.ease(f, 0.35))
 	if absf(jump_to.x - jump_from.x) > 1.0:
 		facing = signf(jump_to.x - jump_from.x)
 	var held: bool = jump_victim != null and is_instance_valid(jump_victim) and not jump_victim.dead
@@ -2196,7 +2199,7 @@ func _nearest_on_layer(air: bool) -> Node:
 		if d < best_d - 0.0001:
 			best = e
 			best_d = d
-		elif absf(d - best_d) <= 0.0001 and best != null and e.get_instance_id() < best.get_instance_id():
+		elif absf(d - best_d) <= 0.0001 and best != null and arena.sim_uid(e) < arena.sim_uid(best):
 			best = e
 	return best
 
@@ -2268,11 +2271,11 @@ func _cleave() -> void:
 	atk_cd = interval
 	var half: float = deg_to_rad(float(sword_cfg["arc_deg"])) * 0.5
 	var len_t: float = float(sword_cfg["length"])
-	var mid: float = dir.angle()
+	var mid: float = DDMath.angle_of(dir)
 	var centre: Vector2 = arena.board_rect().get_center()
 	var len_px: float = len_t * float(arena.TILE)
-	var end_plus: Vector2 = position + Vector2.from_angle(mid + half) * len_px
-	var end_minus: Vector2 = position + Vector2.from_angle(mid - half) * len_px
+	var end_plus: Vector2 = position + DDMath.from_angle(mid + half) * len_px
+	var end_minus: Vector2 = position + DDMath.from_angle(mid - half) * len_px
 	var turn := 1.0 if end_minus.distance_to(centre) <= end_plus.distance_to(centre) else -1.0
 	swing_from = mid - half * turn
 	swing_to = mid + half * turn
@@ -2288,7 +2291,7 @@ func _cleave() -> void:
 		if e != primary:
 			if d > len_t + float(e.get_radius_t()):
 				continue
-			if d > 0.01 and absf(angle_difference(mid, off.angle())) > half:
+			if d > 0.01 and absf(angle_difference(mid, DDMath.angle_of(off))) > half:
 				continue
 		arena.deal_damage(e, dmg, position, self)
 		if is_instance_valid(e) and not e.dead and e.has_method("apply_impulse"):
@@ -2310,11 +2313,11 @@ func _reap() -> void:
 	atk_cd = interval
 	var half: float = deg_to_rad(float(scythe_cfg["arc_deg"])) * 0.5
 	var len_t: float = float(scythe_cfg["length"])
-	var mid: float = dir.angle()
+	var mid: float = DDMath.angle_of(dir)
 	var centre: Vector2 = arena.board_rect().get_center()
 	var len_px: float = len_t * float(arena.TILE)
-	var end_plus: Vector2 = position + Vector2.from_angle(mid + half) * len_px
-	var end_minus: Vector2 = position + Vector2.from_angle(mid - half) * len_px
+	var end_plus: Vector2 = position + DDMath.from_angle(mid + half) * len_px
+	var end_minus: Vector2 = position + DDMath.from_angle(mid - half) * len_px
 	var turn := 1.0 if end_minus.distance_to(centre) <= end_plus.distance_to(centre) else -1.0
 	swing_from = mid - half * turn
 	swing_to = mid + half * turn
@@ -2331,7 +2334,7 @@ func _reap() -> void:
 		if e != primary:
 			if d > len_t + radius_t + er:
 				continue
-			if d > 0.01 and absf(angle_difference(mid, off.angle())) > half:
+			if d > 0.01 and absf(angle_difference(mid, DDMath.angle_of(off))) > half:
 				continue
 		var near_side: float = maxf(0.0, d - er - radius_t)
 		var hit: float = dmg * (float(scythe_cfg["inner_mult"]) if near_side < float(scythe_cfg["inner"]) else 1.0)
@@ -2481,7 +2484,7 @@ func _staff_sweep() -> void:
 	var tile: float = float(arena.TILE)
 	var half: float = deg_to_rad(float(staff_cfg["sweep_deg"])) * 0.5
 	var len_t: float = float(staff_cfg["sweep_len"])
-	var mid: float = staff_dir.angle()
+	var mid: float = DDMath.angle_of(staff_dir)
 	var primary: Node = target
 	var struck := 0
 	for e in arena.area_victims(team).duplicate():
@@ -2492,7 +2495,7 @@ func _staff_sweep() -> void:
 			var d: float = off.length() / tile
 			if d > len_t + float(e.get_radius_t()):
 				continue
-			if d > 0.01 and absf(angle_difference(mid, off.angle())) > half:
+			if d > 0.01 and absf(angle_difference(mid, DDMath.angle_of(off))) > half:
 				continue
 		arena.deal_damage(e, dmg, position, self)
 		struck += 1
@@ -2607,7 +2610,7 @@ func _dash_hit() -> void:
 		return
 	target = victim
 	_mark_attack()
-	var ang: float = dash_dir.angle()
+	var ang: float = DDMath.angle_of(dash_dir)
 	needle_from = ang
 	needle_to = ang
 	needle_t = NEEDLE_SHOW
@@ -2633,15 +2636,15 @@ func _needle_combo() -> void:
 	atk_cd = interval
 	var step := needle_step
 	needle_step = (needle_step + 1) % 3
-	var mid: float = dir.angle()
+	var mid: float = DDMath.angle_of(dir)
 	needle_from = mid
 	needle_to = mid
 	needle_t = NEEDLE_SHOW
 	if step == 0:
 		var off: float = deg_to_rad(float(needle_cfg["swing_deg"]))
 		var centre: Vector2 = arena.board_rect().get_center()
-		var plus: Vector2 = position + Vector2.from_angle(mid + off) * 100.0
-		var minus: Vector2 = position + Vector2.from_angle(mid - off) * 100.0
+		var plus: Vector2 = position + DDMath.from_angle(mid + off) * 100.0
+		var minus: Vector2 = position + DDMath.from_angle(mid - off) * 100.0
 		needle_from = mid + off if plus.distance_to(centre) <= minus.distance_to(centre) else mid - off
 	if arena.can_damage(target):
 		arena.reserve_damage(get_instance_id(), target, dmg)
@@ -2726,7 +2729,7 @@ func _gravity_pulse() -> void:
 		var d: float = to.length() / float(arena.TILE)
 		if d < 0.01 or d > limit:
 			continue
-		if e != grav_victim and absf(grav_dir.angle_to(to)) > half:
+		if e != grav_victim and absf(DDMath.angle_to(grav_dir, to)) > half:
 			continue
 		var room: float = d - radius_t - float(e.get_radius_t()) - 0.1
 		var tiles := minf(pull, room)
@@ -2850,7 +2853,7 @@ func _attack_spread() -> void:
 	var dir: Vector2 = target.position - position
 	if dir.length() < 1.0:
 		dir = Vector2(facing, 0.0)
-	var base_angle := dir.angle()
+	var base_angle := DDMath.angle_of(dir)
 	var n: int = maxi(1, int(spread_cfg["count"]))
 	var half := deg_to_rad(float(spread_cfg["cone_deg"])) * 0.5
 	var reach_px: float = float(spread_cfg["reach"]) * arena.TILE
@@ -2859,7 +2862,7 @@ func _attack_spread() -> void:
 		if n > 1:
 			f = (float(i) / float(n - 1)) * 2.0 - 1.0
 		var ang: float = base_angle + half * f
-		var to: Vector2 = position + Vector2(cos(ang), sin(ang)) * reach_px
+		var to: Vector2 = position + Vector2(DDMath.cos(ang), DDMath.sin(ang)) * reach_px
 		arena.spawn_projectile(position, to, team, _as_upgraded(float(spread_cfg["dmg"])), 0.0, "aphid",
 			get_instance_id(), "bolt", false, self, float(spread_cfg["speed"]), null,
 			{"first_hit": true})
@@ -3689,9 +3692,7 @@ func _tick_summon(delta: float) -> void:
 	if closest != null:
 		var raw: Vector2 = closest.position - position
 		if raw.length() > 0.001:
-			var step := TAU / 16.0
-			var snapped := roundf(raw.angle() / step) * step
-			dir = Vector2(cos(snapped), sin(snapped))
+			dir = DDBoard.snap16(raw)
 	var at: Vector2 = position + dir * 1.3 * float(arena.TILE)
 	arena.spawn_troop(kind_s, team, at, true)
 	arena.shake(2.0)
@@ -3967,7 +3968,7 @@ func _tick_pack(delta: float) -> void:
 		pack["engaged"] = true
 		pack["turn"] = 0.0
 		pack["spin"] = 0.0
-		pack["base"] = (c - tgt.position).angle()
+		pack["base"] = DDMath.angle_of((c - tgt.position))
 	if not (tgt.is_building() or tgt.is_tower()):
 		pack["spin"] = float(pack["spin"]) + float(pack_cfg["spin"]) * delta
 	pack["turn"] = float(pack["turn"]) - delta
@@ -4013,7 +4014,7 @@ func _pack_prey(c: Vector2) -> Node:
 			if not is_instance_valid(tw) or tw.dead or int(tw.team) != int(e.team):
 				continue
 			iso = minf(iso, arena.tiles_between(e.position, tw.position))
-		if iso > best_iso + 0.0001 or (absf(iso - best_iso) <= 0.0001 and best != null and e.get_instance_id() < best.get_instance_id()):
+		if iso > best_iso + 0.0001 or (absf(iso - best_iso) <= 0.0001 and best != null and arena.sim_uid(e) < arena.sim_uid(best)):
 			best_iso = iso
 			best = e
 	return best
@@ -4093,13 +4094,13 @@ func _tick_wolf(delta: float) -> void:
 			ang = float(pack["base"]) + (float(me) - float(n - 1) * 0.5) * 0.7
 		else:
 			ang = float(pack["base"]) + float(pack["spin"]) + TAU * float(me) / float(n)
-		spot = tgt.position + Vector2.from_angle(ang) * ring_r
+		spot = tgt.position + DDMath.from_angle(ang) * ring_r
 		if not _ground_ok(spot):
 			# in the river or off the board: the nearest good place round the ring
 			for k in range(1, 10):
 				var found := false
 				for s in [1.0, -1.0]:
-					var alt: Vector2 = tgt.position + Vector2.from_angle(ang + s * 0.35 * float(k)) * ring_r
+					var alt: Vector2 = tgt.position + DDMath.from_angle(ang + s * 0.35 * float(k)) * ring_r
 					if _ground_ok(alt):
 						spot = alt
 						found = true
@@ -4182,7 +4183,7 @@ func _ant_marked_foe() -> Node:
 		# it runs out of sight; a new one has to be in sight
 		if d > aggro and n != target:
 			continue
-		if d < best_d - 0.0001 or (absf(d - best_d) <= 0.0001 and best != null and n.get_instance_id() < best.get_instance_id()):
+		if d < best_d - 0.0001 or (absf(d - best_d) <= 0.0001 and best != null and arena.sim_uid(n) < arena.sim_uid(best)):
 			best = n
 			best_d = d
 	return best
@@ -4287,7 +4288,7 @@ func _acquire() -> Node:
 		if d < best_d - 0.0001:
 			best = e
 			best_d = d
-		elif absf(d - best_d) <= 0.0001 and best != null and e.get_instance_id() < best.get_instance_id():
+		elif absf(d - best_d) <= 0.0001 and best != null and arena.sim_uid(e) < arena.sim_uid(best):
 			best = e
 	return best
 
@@ -4654,7 +4655,7 @@ func _die() -> void:
 				and last_attacker.has_method("is_tower") and not last_attacker.is_tower() \
 				and last_attacker.get("team") != null and int(last_attacker.get("team")) != team:
 			var ticks := int(float(trail_cfg.get("mark_time", 10.0)) * float(DDMatchSim.TICKS_PER_SECOND))
-			arena.ant_marks["%d:%d" % [team, last_attacker.get_instance_id()]] = {
+			arena.ant_marks["%d:%d" % [team, arena.sim_uid(last_attacker)]] = {
 				"node": last_attacker, "team": team, "until": int(arena.sim_frame) + ticks}
 	# death blast (snowman): damage + slow around the corpse
 	var da: Dictionary = DDCard.get_card(kind).get("death_aoe", {})
@@ -4669,7 +4670,7 @@ func _die() -> void:
 		for i in n:
 			var spot := position
 			if n > 1:
-				spot += Vector2.from_angle(TAU * float(i) / float(n) + 0.4) * 0.7 * float(arena.TILE)
+				spot += DDMath.from_angle(TAU * float(i) / float(n) + 0.4) * 0.7 * float(arena.TILE)
 			var born = arena.spawn_troop(hatch_kind, team, spot, true)
 			if born != null and is_instance_valid(born):
 				born.position = spot

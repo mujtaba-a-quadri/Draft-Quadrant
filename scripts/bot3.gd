@@ -203,7 +203,7 @@ func _decide() -> void:
 		var weights: Array = []
 		var total: float = 0.0
 		for j in k:
-			var w: float = exp(float(scored[j]["score"]) / 1.6)
+			var w: float = DDMath.exp(float(scored[j]["score"]) / 1.6)
 			weights.append(w)
 			total += w
 		var roll: float = rng.randf() * total

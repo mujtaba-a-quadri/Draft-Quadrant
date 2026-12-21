@@ -29,6 +29,8 @@ static var music := 1.0
 ## [left, right]
 static var colors: Array = [LEFT_DEFAULT, RIGHT_DEFAULT]
 static var commander: Array = [false, false]
+## The name the other players see in a lobby.
+static var player_name := "Player"
 
 
 static func ensure() -> void:
@@ -46,6 +48,7 @@ static func ensure() -> void:
 			colors[i] = [LEFT_DEFAULT, RIGHT_DEFAULT][i]
 	commander = [bool(cfg.get_value("colors", "left_commander", false)),
 		bool(cfg.get_value("colors", "right_commander", false))]
+	player_name = String(cfg.get_value("net", "name", "Player"))
 
 
 static func save() -> void:
@@ -57,6 +60,7 @@ static func save() -> void:
 	cfg.set_value("colors", "right", colors[1])
 	cfg.set_value("colors", "left_commander", commander[0])
 	cfg.set_value("colors", "right_commander", commander[1])
+	cfg.set_value("net", "name", player_name)
 	cfg.save(FILE)
 
 

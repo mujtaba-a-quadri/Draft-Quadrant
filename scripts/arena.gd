@@ -885,6 +885,20 @@ var reservations := {}
 
 
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("--golden=list"):
+		print("GOLDEN " + " ".join(DDReferee.golden_names()))
+		get_tree().quit()
+		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--netprobe="):
+			var probe: Node = load("res://scripts/net/net_probe.gd").new()
+			probe.setup(String(a.substr(11)))
+			add_child(probe)
+			return
+	if OS.get_cmdline_user_args().has("--mathprobe"):
+		DDMath.probe()
+		get_tree().quit()
+		return
 	sim = DDMatchSim.new(self)
 	# a pause survives reload_current_scene (R, or a run moving on): never start paused
 	get_tree().paused = false
@@ -933,17 +947,22 @@ func _ready() -> void:
 	var rep: Dictionary = DDMatchSim.take_pending()
 	if rep.is_empty():
 		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--replay="):
-				rep = DDMatchSim.read_replay(a.substr(9))
+			if a.begins_with("--replay=") or a.begins_with("--referee="):
+				rep = DDMatchSim.read_replay(a.substr(a.find("=") + 1))
 	var cfg: Dictionary = rep.get("config", {})
 	if cfg.is_empty():
 		cfg = DDBotSim.config_from_args()
 	if cfg.is_empty():
+		cfg = DDReferee.golden_from_args()
+	if cfg.is_empty():
 		cfg = _launch_config(forced)
+	starting_replay = rep.has("commands")
 	_start_match(cfg)
 	if rep.has("commands"):
 		sim.play(rep)
 		banner_flash("Replay")
+	elif cfg.has("scripted_side"):
+		DDReferee.attach_script(self, int(cfg["scripted_side"]))
 	_apply_sim_flags()
 	queue_redraw()
 
@@ -961,6 +980,10 @@ func _apply_sim_flags() -> void:
 			var v := String(a.substr(8))
 			sim.set_speed(0.0 if v == "max" else maxf(0.25, float(v)))
 		elif a == "--norender":
+			sim.set_render(false)
+		elif a.begins_with("--referee=") or a.begins_with("--record="):
+			# the referee and a recording run flat out, nothing drawn
+			sim.set_speed(0.0)
 			sim.set_render(false)
 
 
@@ -1053,11 +1076,10 @@ func _start_match(cfg: Dictionary) -> void:
 	sim.begin(match_config)
 	_dev_hook()
 	var elite := String(cfg["elite"])
-	if elite == "spider":
-		start_spider_encounter.call_deferred()
-	elif elite == "kraken":
-		start_kraken_encounter.call_deferred()
-	elif run_fight and Run.active and not Run.encounter().is_empty():
+	# the boss takes the enemy side at the first tick (not call_deferred, which
+	# runs whenever the frame ends: the match must not depend on frame timing)
+	elite_pending = elite
+	if elite == "" and run_fight and Run.active and not Run.encounter().is_empty():
 		banner_flash("Floor %d of %d  —  %s" % [Run.floor_index + 1, Run.FLOORS, String(Run.encounter()["name"])])
 
 
@@ -1088,7 +1110,7 @@ func _apply_run() -> bool:
 	if not Run.active or Run.encounter().is_empty():
 		return false
 	deck_lists = [Run.deck.duplicate(), (Run.encounter().get("deck", []) as Array).duplicate()]
-	deck_upgrades = [(Run.deck_up as Array).duplicate(), []]
+	deck_upgrades = [(Run.deck_up as Array).duplicate(), Run.enemy_deck_up()]
 	# side 1 is always the encounter's bot; side 0 is yours (or a bot with --bots=both)
 	bot_players[1] = true
 	ability = [Run.ability, Run.enemy_ability()]
@@ -1099,8 +1121,8 @@ func _apply_run() -> bool:
 	# the enemy brings its commander's own relic and one more per floor; an
 	# elite brings none, but +1 Puissance and +1 Armor per floor instead
 	relics[1] = Run.enemy_relics()
-	puissance[1] = Run.elite_scaling()
-	armor[1] = Run.elite_scaling()
+	puissance[1] = Run.enemy_puissance()
+	armor[1] = Run.enemy_armor()
 	return true
 
 
@@ -1285,8 +1307,13 @@ func team_ink(team: int) -> Color:
 	return team_color(team).darkened(TEAM_INK_DARKEN)
 
 
+## A log is being played back: the bot sim's watcher (which prints a result and
+## quits the process) must not be added to it.
+var starting_replay := false
+
+
 func _dev_hook() -> void:
-	if match_config.has("botsim"):
+	if match_config.has("botsim") and not starting_replay:
 		var watch := DDBotSim.new()
 		watch.setup(self, String(match_config["botsim"]["mode"]), int(match_config["botsim"]["seed"]))
 		watch.name = "BotSim"
@@ -1712,11 +1739,11 @@ var card_lock := {}
 func lock_left(id: int) -> float:
 	if not card_lock.has(id):
 		return 0.0
+	# read only: this is asked from the hand panels every frame, and an erase here
+	# would make the table depend on drawing (the state hash sees it). Expired
+	# locks are dropped in sim_tick.
 	var left := float(int(card_lock[id]) - sim_frame) / float(DDMatchSim.TICKS_PER_SECOND)
-	if left <= 0.0:
-		card_lock.erase(id)
-		return 0.0
-	return left
+	return maxf(left, 0.0)
 
 
 func card_locked(player: int, index: int) -> bool:
@@ -2021,9 +2048,23 @@ func _physics_process(_delta: float) -> void:
 		sim.step()
 
 
+## "spider" / "kraken" until the first tick starts that encounter.
+var elite_pending := ""
+
+
 func sim_tick(delta: float) -> void:
 	if match_over:
 		return
+	if elite_pending != "":
+		var which := elite_pending
+		elite_pending = ""
+		if which == "spider":
+			start_spider_encounter()
+		elif which == "kraken":
+			start_kraken_encounter()
+	for lid in card_lock.keys():
+		if int(card_lock[lid]) <= sim_frame:
+			card_lock.erase(lid)
 	_tick_clock(delta)
 	if match_over:
 		return
@@ -2603,6 +2644,11 @@ func gap_between(a: Vector2, b: Vector2, ra: float, rb: float) -> float:
 ## (un)targetable. Callers only read the list (iterate or duplicate it); never
 ## change it in place, since the next caller gets the same array.
 var roster_ver := 0
+## Tie-break id of a unit, tower or boss (see DDMatchSim.alloc_uid). Never
+## compare get_instance_id() in the fight: a drawing client and a headless one
+## allocate different numbers of nodes, so their ids would not agree.
+func sim_uid(n: Object) -> int:
+	return int(n.get("sim_uid"))
 ## The match clock and its tick count (DDMatchSim). Gameplay counts ticks with
 ## sim_frame, never Engine.get_physics_frames().
 var sim: DDMatchSim = null
@@ -3044,11 +3090,7 @@ func spawn_boulder(from: Vector2, dir: Vector2, team: int, mult: float = 1.0) ->
 
 
 func snap_direction(dir: Vector2) -> Vector2:
-	if dir.length() < 0.001:
-		return Vector2(0, -1)
-	var step := TAU / float(BOULDER_DIRECTIONS)
-	var snapped := roundf(dir.angle() / step) * step
-	return Vector2(cos(snapped), sin(snapped))
+	return DDBoard.snap16(dir)
 
 
 func shake(amount: float) -> void:
