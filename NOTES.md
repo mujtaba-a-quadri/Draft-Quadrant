@@ -1699,3 +1699,15 @@ once if someone is waiting). `pair_done` forgets the pairing.
   state on the wire, `can_pair`, loadouts and the hand-over, "bot instead" before and after a
   pairing, and the arena built from their run. `tools/shot_map.gd` screenshots the shared map and
   the waiting sheet. `tools/live_check.py` now also checks that the live server pairs two waiters.
+
+**The board is drawn scaled.** The arena node carries `DDBoard.view_transform()`;
+the fight still works in `TILE` / `ORIGIN` units (some speeds are in those pixels),
+so never resize the board by changing `TILE`. On the board use
+`get_local_mouse_position()` / `to_local()`; HUD children of the arena set
+`top_level`, and HUD drawn by the arena goes between `_screen_space` and
+`_board_space` (`arena_draw.gd`). `state_hash` ignores the arena's own position.
+
+**No full purse (v2 only so far).** A bot should not sit on 10 gold for over a
+second. `bot2.gd` `_force_spend` plays the best legal troop (or a spell on the
+weaker tower) when nothing scores; `bot3.gd` opts out with `_spends_when_full`
+until it gets the same rule. v1 never needed it.

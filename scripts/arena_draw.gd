@@ -15,12 +15,24 @@ static func draw_all(ci: CanvasItem, a) -> void:
 	a._draw_ability_button(0)
 	a._draw_ability_aim()
 	if a.selection_kind() == "" and a.ability_aim < 0 and not a.match_over:
-		_hover(ci, a, a.get_global_mouse_position())
+		_hover(ci, a, a.get_local_mouse_position())
 	_hud(ci, a)
+	_screen_space(ci, a)
 	a._draw_relics()
 	a._draw_opponent_corner()
+	_board_space(ci, a)
 	_result(ci, a)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## The arena node is scaled to size the board (DDBoard.view_transform). HUD that
+## belongs to the screen undoes that; _board_space goes back.
+static func _screen_space(ci: CanvasItem, a) -> void:
+	ci.draw_set_transform_matrix(a.get_transform().affine_inverse() * Transform2D(0.0, a.shake_offset))
+
+
+static func _board_space(ci: CanvasItem, a) -> void:
+	ci.draw_set_transform(a.shake_offset, 0.0, Vector2.ONE)
 
 
 # ---------------------------------------------------------------------- board
@@ -421,7 +433,7 @@ static func _deploy_hint(ci: CanvasItem, a) -> void:
 					if not a.can_deploy(sel_player, kind, a.tile_center(float(col) + 0.5, float(row) + 0.5)):
 						continue
 					ci.draw_rect(a.tile_rect(col, row), Color(0.9, 0.95, 0.6, 0.13))
-		var m: Vector2 = a.get_global_mouse_position()
+		var m: Vector2 = a.get_local_mouse_position()
 		var locks_only: bool = bool(DDCard.get_card(kind).get("unit_lock", false))
 		if a.board_rect().has_point(m) and locks_only and a.aim_lock(m) == null:
 			# a lock-on card with nothing under the cursor has nowhere to go: no preview
@@ -566,6 +578,8 @@ static func _hud(ci: CanvasItem, a) -> void:
 			sn += 1
 	if sn > 0:
 		cx = sx / float(sn)
+	cx = (a.get_transform() * Vector2(cx, 0.0)).x
+	_screen_space(ci, a)
 	# two lines under where the debug line goes (it is drawn at y 30 in the Tab
 	# view; the space stays either way): the phase, and a line below it the time
 	var chip := Rect2(cx - chip_w * 0.5, 38.0, chip_w, 44.0)
@@ -586,11 +600,11 @@ static func _hud(ci: CanvasItem, a) -> void:
 	if run != null and run.active and not run.encounter().is_empty():
 		# the run, stacked in the empty margin left of the board
 		var rx: float = 16.0
-		var ry: float = a.ORIGIN.y + 40.0
+		var ry: float = 96.0
 		var lines: Array = run.status_lines()
 		for i in lines.size():
 			ci.draw_string(ThemeDB.fallback_font, Vector2(rx, ry + float(i) * 20.0), String(lines[i]),
-				HORIZONTAL_ALIGNMENT_LEFT, a.ORIGIN.x - rx - 8.0, 15 if i == 0 else 13,
+				HORIZONTAL_ALIGNMENT_LEFT, (a.get_transform() * a.board_rect()).position.x - rx - 8.0, 15 if i == 0 else 13,
 				Color(1.0, 0.86, 0.55, 0.95) if i == 0 else Color(0.9, 0.88, 0.82, 0.85))
 	if a.view_mode == 1:
 		ci.draw_string(ThemeDB.fallback_font, Vector2(a.ORIGIN.x, 30.0),
@@ -607,6 +621,7 @@ static func _hud(ci: CanvasItem, a) -> void:
 	if a.view_mode == 0:
 		ci.draw_string(ThemeDB.fallback_font, Vector2(strip.position.x + 96.0, strip.position.y + 23.0), "TAB to reveal",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.72, 0.72, 0.82))
+	_board_space(ci, a)
 	a._draw_gold_pieces()
 	a._draw_pearl_flights()
 	# hero prompt
@@ -620,6 +635,7 @@ static func _hud(ci: CanvasItem, a) -> void:
 			ci.draw_string(ThemeDB.fallback_font, Vector2(pr.position.x + 44.0, pr.position.y + 28.0),
 				"LAUNCH HERO · 3", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.93, 0.76))
 	# banner
+	_screen_space(ci, a)
 	if a.banner_timer > 0.0 and a.banner_text != "":
 		var w := 620.0
 		var box := Rect2(a.ORIGIN.x + a.board_rect().size.x * 0.5 - w * 0.5, a.ORIGIN.y - 34.0, w, 32.0)
@@ -627,6 +643,7 @@ static func _hud(ci: CanvasItem, a) -> void:
 		ci.draw_rect(box, DDArt.OUTLINE, false, 2.0)
 		ci.draw_string(ThemeDB.fallback_font, Vector2(box.position.x + 14.0, box.position.y + 22.0), a.banner_text,
 			HORIZONTAL_ALIGNMENT_CENTER, w - 28.0, 18, Color(1.0, 0.95, 0.85))
+	_board_space(ci, a)
 
 
 static func _result(ci: CanvasItem, a) -> void:

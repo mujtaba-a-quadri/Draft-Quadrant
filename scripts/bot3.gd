@@ -43,6 +43,11 @@ var _last_positions: Dictionary = {}  # instance_id -> position
 var _velocities: Dictionary = {}  # instance_id -> Vector2
 
 
+## Not yet: the full-purse rule is v2's until it has been measured there.
+func _spends_when_full() -> bool:
+	return false
+
+
 func _perceive() -> void:
 	super._perceive()
 	_tick_push()

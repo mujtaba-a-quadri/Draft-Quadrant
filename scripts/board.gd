@@ -26,6 +26,24 @@ const BAND_BOTTOM := 18
 const LANDSCAPE := true
 
 
+## The board on screen. The fight works in the coordinates above (some speeds are
+## in these pixels), so to draw it bigger the arena node is scaled, never TILE:
+## the bottom tiles sit on the hand panel's top line, and the side halves (one
+## row lower than the middle band) stop just under the clock.
+const VIEW_BOTTOM := 804.0
+const VIEW_SIDE_TOP := 84.0
+const VIEW_SCALE := (VIEW_BOTTOM - VIEW_SIDE_TOP) / (17.0 * TILE)
+
+
+## Arena coordinates to screen coordinates.
+static func view_transform() -> Transform2D:
+	if not LANDSCAPE:
+		return Transform2D.IDENTITY
+	var bottom_mid := ORIGIN + Vector2(float(GRID_H) * 0.5, float(GRID_W)) * TILE
+	var at := Vector2(800.0, VIEW_BOTTOM) - bottom_mid * VIEW_SCALE
+	return Transform2D(0.0, Vector2(VIEW_SCALE, VIEW_SCALE), 0.0, at)
+
+
 static func row_is_band(row: int) -> bool:
 	return row >= BAND_TOP and row <= BAND_BOTTOM
 

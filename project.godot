@@ -30,6 +30,7 @@ Net="*res://scripts/net/net.gd"
 window/size/viewport_width=1600
 window/size/viewport_height=1000
 window/stretch/mode="canvas_items"
+window/dpi/allow_hidpi=false
 
 [dotnet]
 

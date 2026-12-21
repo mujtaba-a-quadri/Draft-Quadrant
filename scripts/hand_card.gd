@@ -19,7 +19,8 @@ enum S { IDLE, HOVER, DRAG, RETURN }
 
 ## Hover grows the card in place and lifts it above the strip.
 const GROW := 1.25
-const HOVER_SHIFT := Vector2(-0.12, -0.95)
+## One board tile on screen; lifted cards are sized in these.
+const SCREEN_TILE := DDBoard.TILE * DDBoard.VIEW_SCALE
 const HOVER_LIFT := 26.0
 ## How much of the old rise a hovered card keeps. 0.5 = it lifts half as far.
 const HOVER_LIFT_SCALE := 0.5
@@ -27,7 +28,8 @@ const EDGE := 8.0
 
 ## Over the board a lifted card shrinks to this and snaps to the grid, so the
 ## placement preview reads as the card itself landing on a tile.
-const GHOST_SIZE := Vector2(104.0, 128.0)
+## Two tiles taller than 104 x 128, in the same shape.
+const GHOST_SIZE := Vector2(104.0, 128.0) * ((128.0 + 2.0 * SCREEN_TILE) / 128.0)
 ## Faint and without art, so the placement preview underneath stays readable.
 const GHOST_ALPHA := 0.2
 
@@ -87,6 +89,8 @@ var alpha := 1.0:
 		queue_redraw()
 
 var _lift_size := Vector2.ZERO
+## lifted over the board: the faint placement ghost
+var _ghost := false
 var _meter := -1
 var _t := 0.0
 var _tween: Tween = null
@@ -125,8 +129,10 @@ func set_slot(r: Rect2) -> void:
 
 
 func hover_rect() -> Rect2:
+	# the grown card plus one more tile of height, in the same shape
 	var box: Vector2 = home.size * GROW
-	var at: Vector2 = home.position + home.size * HOVER_SHIFT
+	box *= (box.y + SCREEN_TILE) / box.y
+	var at := Vector2(home.get_center().x - box.x * 0.5, 0.0)
 	var room: Vector2 = panel.size if panel != null else home.end
 	at.x = clampf(at.x, EDGE, room.x - box.x - EDGE)
 	var risen: float = -box.y + HOVER_LIFT
@@ -141,7 +147,7 @@ func begin_drag() -> void:
 	_kill_tween()
 	state = S.DRAG
 	on_board = false
-	_lift_size = home.size if home.size.x > 0.0 else size
+	_lift_size = hover_rect().size if home.size.x > 0.0 else size
 	z_index = LIFT_Z
 	if panel != null:
 		_set_rect(Rect2(panel.get_local_mouse_position() - _lift_size * 0.5, _lift_size))
@@ -237,6 +243,8 @@ func _process(delta: float) -> void:
 		return
 	if grow and home.has_point(m):
 		state = S.HOVER
+		# over its neighbours, which it now overlaps
+		z_index = 1
 		var r := hover_rect()
 		_set_rect(r)
 		var g := Rect2(panel.global_position + r.position, r.size)
@@ -245,6 +253,7 @@ func _process(delta: float) -> void:
 		art_hidden = _panel_bool("units_under", a)
 	else:
 		state = S.IDLE
+		z_index = 0
 		_set_rect(home)
 		alpha = 1.0
 		art_hidden = false
@@ -259,7 +268,10 @@ func _tick_drag(m: Vector2) -> void:
 		_set_rect(Rect2(at - GHOST_SIZE * 0.5, GHOST_SIZE))
 		alpha = GHOST_ALPHA
 		art_hidden = true
+		_ghost = true
+		queue_redraw()
 		return
+	_ghost = false
 	_set_rect(Rect2(m - _lift_size * 0.5, _lift_size))
 	alpha = 1.0
 	art_hidden = false
@@ -342,18 +354,21 @@ func _draw() -> void:
 	# a hovered card drops it only while troops stand behind the art window
 	var hide_art: bool = art_hidden and state != S.IDLE and state != S.RETURN
 	DDCardFace.plus = _plus_color()
+	# the ghost's label goes on last, solid, over everything else
+	var labelled: bool = _ghost and state == S.DRAG
 	if paid >= 1.0:
 		DDCardFace.draw(self, kind, r, alpha, cost_col, hide_art)
-		DDCardFace.plus = Color(0, 0, 0, 0)
 		_draw_used_charge(r)
 		_draw_lock(r)
 		_draw_land_flash(r)
+		if labelled:
+			DDCardFace.held_label(self, kind, r, Rect2(-global_position, get_viewport_rect().size))
+		DDCardFace.plus = Color(0, 0, 0, 0)
 		return
 	# unplayable: dark, see-through, filling from the bottom with the gold held.
 	# The two fades never stack — a hovered or ghosted card keeps the stronger one.
 	var paper := minf(alpha, UNPLAYABLE_ALPHA)
 	DDCardFace.draw(self, kind, r, paper, cost_col, hide_art)
-	DDCardFace.plus = Color(0, 0, 0, 0)
 	draw_rect(r, UNPLAYABLE_WASH, true)
 	var fh: float = r.size.y * paid
 	if fh > 0.5:
@@ -368,6 +383,9 @@ func _draw() -> void:
 	_draw_used_charge(r)
 	_draw_lock(r)
 	_draw_land_flash(r)
+	if labelled:
+		DDCardFace.held_label(self, kind, r, Rect2(-global_position, get_viewport_rect().size))
+	DDCardFace.plus = Color(0, 0, 0, 0)
 
 
 ## Not playable yet: a dark wash, a clock face that drains, and the seconds.

@@ -742,7 +742,7 @@ const CARDS := {
 		"accent": Color(0.2, 0.66, 0.74),
 	},
 	"rolypoly": {
-		"name": "Holy-Moly Roly-Poly",
+		"name": "Holy Poly",
 		"cost": 4,
 		"type": "spell",
 		"tribe": "Bug",
@@ -787,7 +787,7 @@ const CARDS := {
 		"blurb": "A spiny Cambrian worm on fourteen legs, headed for the nearest building. There it rears up on its back legs and tickles it with the tentacles under its chin. Hit it up close and its spines prick back and stun.",
 		# dmg / interval: the tickle, standing at the building
 		"hp": 160.0, "dmg": 6.0, "speed": 0.75, "reach": 0.5, "interval": 0.5,
-		"radius": 1.45, "splash": 0.0, "aggro": 7.5, "stationary": false, "lifetime": 0.0,
+		"radius": 0.9, "splash": 0.0, "aggro": 7.5, "stationary": false, "lifetime": 0.0,
 		"buildings_only": true,
 		# a water troop, as every Aquatic card is: it walks the river, the
 		# channels and the flood, and only those (a sea-floor animal)
@@ -1478,11 +1478,12 @@ static func tiny_name(kind: String) -> String:
 
 
 ## Card size for a hand of this many cards spanning a given width.
-## Fewer cards means every card gets wider and taller.
+## Fewer cards means every card gets wider and taller, up to the most that
+## still fits under the hand panel's top line (the board ends there).
 static func hand_size(span: float, count: int) -> Vector2:
 	var n := maxi(count, 1)
 	var gap := 5.0
-	var w := clampf((span - float(n - 1) * gap) / float(n), 118.0, 216.0)
+	var w := clampf((span - float(n - 1) * gap) / float(n), 118.0, 152.0)
 	return Vector2(w, w * 1.22)
 
 

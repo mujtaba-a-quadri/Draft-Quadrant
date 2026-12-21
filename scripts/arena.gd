@@ -325,7 +325,7 @@ func _draw_pearl_flights() -> void:
 	var u: float = pearl_flight(0)
 	if u < 0.0:
 		return
-	var a: Vector2 = pearl_bar_at
+	var a: Vector2 = to_local(pearl_bar_at)  # the bar is on the screen
 	var b: Vector2 = pearl_coin_at(0)
 	if not bool(pearl_down[0]):
 		var sw := a
@@ -504,26 +504,32 @@ func relic_progress(team: int, id: String) -> Array:
 	return [0.0, -1]
 
 
-## The relic column, in the margin left of the board under the run's lines:
-## one column of big medallions with their names while there are a few, two
-## columns of medallions once there are more. Ringed relics show their clock.
-## The one under the mouse explains itself.
+## The relic column, in the margin left of the board under the run's lines: one
+## column of medallions, packed closer when there are many. Ringed relics show
+## their clock. The one under the mouse explains itself. (Screen coordinates:
+## DDArenaDraw sets the transform.)
+const RELIC_COL_W := 71.0
+
+
+## Radius and spacing of `n` medals down a column `room` pixels tall.
+func _relic_fit(n: int, room: float) -> Vector2:
+	var row_h: float = minf(60.0, room / float(maxi(n, 1)))
+	return Vector2(minf(24.0, row_h * 0.45), row_h)
+
+
 func _draw_relics() -> void:
 	relic_hits = []
 	var list: Array = relics[0]
 	if list.is_empty():
 		return
 	var font := ThemeDB.fallback_font
-	var top: float = ORIGIN.y + 140.0 if (Run.active and not Run.encounter().is_empty()) else ORIGIN.y + 10.0
-	var two_cols: bool = list.size() > 6
-	var rad: float = 24.0 if two_cols else 26.0
-	var row_h: float = 66.0 if two_cols else 68.0
-	draw_string(font, Vector2(16.0, top), "RELICS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.86, 0.55, 0.9))
+	var top: float = 196.0 if (Run.active and not Run.encounter().is_empty()) else 66.0
+	var fit := _relic_fit(list.size(), DDBoard.VIEW_BOTTOM - 8.0 - (top + 14.0))
+	var rad: float = fit.x
+	draw_string(font, Vector2(0.0, top), "RELICS", HORIZONTAL_ALIGNMENT_CENTER, RELIC_COL_W, 13, Color(1.0, 0.86, 0.55, 0.9))
 	for i in list.size():
 		var id := String(list[i])
-		var col: int = i % 2 if two_cols else 0
-		var row: int = int(i / 2) if two_cols else i
-		var c := Vector2(16.0 + rad + float(col) * 100.0, top + 18.0 + rad + float(row) * row_h)
+		var c := Vector2(RELIC_COL_W * 0.5, top + 14.0 + rad + float(i) * fit.y)
 		var prog: Array = relic_progress(0, id)
 		var empty := false
 		if RELIC_DB.get_relic(id).has("pearl"):
@@ -531,9 +537,6 @@ func _draw_relics() -> void:
 			empty = not pearl_at_bar(0)
 		DDArt.relic_medal(self, id, c, rad, float(prog[0]), int(prog[1]),
 			float(relic_glow.get("0:%s" % id, 0.0)), fight_t, empty)
-		if not two_cols:
-			draw_string(font, Vector2(c.x + rad + 10.0, c.y + 5.0), RELIC_DB.relic_name(id), HORIZONTAL_ALIGNMENT_LEFT,
-				ORIGIN.x - (c.x + rad + 10.0) - 6.0, 14, Color(0.92, 0.9, 0.84))
 		relic_hits.append({"id": id, "c": c, "r": rad})
 	var m := get_global_mouse_position()
 	for h in relic_hits:
@@ -569,7 +572,9 @@ func _draw_relic_tip(id: String, at: Vector2, max_x: float = -1.0) -> void:
 ## and the relics sit small along the top, ring and count still showing, named
 ## only under the mouse.
 const OPP_TOP := Rect2(976.0, 6.0, 392.0, 46.0)
-const OPP_COLUMN := Rect2(1382.0, 56.0, 214.0, 700.0)
+const OPP_COLUMN := Rect2(1525.0, 56.0, RELIC_COL_W, 700.0)
+## their hand face up (Tab) still needs the full width
+const OPP_HAND := Rect2(1382.0, 56.0, 214.0, 700.0)
 ## the opponent's relic icons as last drawn, for the tooltip and tests: [{id, c, r}]
 var enemy_relic_hits: Array = []
 
@@ -592,7 +597,7 @@ func _draw_opponent_corner() -> void:
 			_draw_relic_tip(String(h["id"]), Vector2(c.x - r - 10.0 - RELIC_TIP_W, c.y - r))
 		else:
 			# under the medal, short of the column (which draws over the arena)
-			_draw_relic_tip(String(h["id"]), Vector2(c.x - RELIC_TIP_W * 0.5, c.y + r + 8.0), OPP_COLUMN.position.x - 4.0)
+			_draw_relic_tip(String(h["id"]), Vector2(c.x - RELIC_TIP_W * 0.5, c.y + r + 8.0), OPP_HAND.position.x - 4.0)
 
 
 ## Their hand, face down: one small back per card, packed against the count.
@@ -632,34 +637,24 @@ func _draw_mini_back(r: Rect2) -> void:
 
 
 ## The column on the right, with the hand hidden: their relics, laid out like
-## yours (_draw_relics) but mirrored, medals at the right edge, names to their left.
+## yours (_draw_relics).
 func _draw_enemy_relic_column() -> void:
 	var font := ThemeDB.fallback_font
 	var col := OPP_COLUMN
 	draw_rect(col, Color(0.1, 0.1, 0.14, 0.94), true)
 	draw_rect(Rect2(col.position, Vector2(col.size.x, 5.0)), team_color(1), true)
-	var gold := Color(1.0, 0.86, 0.55, 0.9)
-	draw_string(font, Vector2(col.position.x, col.position.y + 28.0), "RELICS", HORIZONTAL_ALIGNMENT_RIGHT,
-		col.size.x - 16.0, 13, gold)
+	var gold_ink := Color(1.0, 0.86, 0.55, 0.9)
+	draw_string(font, Vector2(col.position.x, col.position.y + 28.0), "RELICS", HORIZONTAL_ALIGNMENT_CENTER,
+		col.size.x, 13, gold_ink)
 	var list: Array = relics[1]
 	if list.is_empty():
-		draw_string(font, Vector2(col.position.x, col.position.y + 52.0), "none", HORIZONTAL_ALIGNMENT_RIGHT,
-			col.size.x - 16.0, 13, Color(0.7, 0.7, 0.78, 0.7))
+		draw_string(font, Vector2(col.position.x, col.position.y + 52.0), "none", HORIZONTAL_ALIGNMENT_CENTER,
+			col.size.x, 13, Color(0.7, 0.7, 0.78, 0.7))
 		return
-	var two_cols: bool = list.size() > 6
-	var rad: float = 24.0 if two_cols else 26.0
-	var row_h: float = 66.0 if two_cols else 68.0
-	var right: float = col.end.x - 16.0
+	var fit := _relic_fit(list.size(), col.size.y - 46.0)
 	for i in list.size():
-		var id := String(list[i])
-		var ci: int = i % 2 if two_cols else 0
-		var row: int = int(i / 2) if two_cols else i
-		var c := Vector2(right - rad - float(ci) * 100.0, col.position.y + 46.0 + rad + float(row) * row_h)
-		_enemy_medal(id, c, rad)
-		if not two_cols:
-			var x0: float = col.position.x + 6.0
-			draw_string(font, Vector2(x0, c.y + 5.0), RELIC_DB.relic_name(id), HORIZONTAL_ALIGNMENT_RIGHT,
-				c.x - rad - 10.0 - x0, 14, Color(0.92, 0.9, 0.84))
+		var c := Vector2(col.get_center().x, col.position.y + 40.0 + fit.x + float(i) * fit.y)
+		_enemy_medal(String(list[i]), c, fit.x)
 
 
 ## Tab view: their relics in a row along the top above their half, right-aligned.
@@ -885,6 +880,7 @@ var reservations := {}
 
 
 func _ready() -> void:
+	transform = DDBoard.view_transform()
 	if OS.get_cmdline_user_args().has("--golden=list"):
 		print("GOLDEN " + " ".join(DDReferee.golden_names()))
 		get_tree().quit()
@@ -1472,8 +1468,9 @@ func _build_hud() -> void:
 		else:
 			panel.compact = true
 			# Tab view: the opponent's hand is a column down the right edge
-			panel.size = Vector2(214.0, 700.0)
-			panel.position = Vector2(1382.0, 56.0)
+			panel.size = OPP_HAND.size
+			panel.position = OPP_HAND.position
+		panel.top_level = true
 		add_child(panel)
 		panels.append(panel)
 	# the opponent's column is their relics until Tab shows their hand there
@@ -1490,6 +1487,7 @@ func _build_volume() -> void:
 	label.position = Vector2(24.0, 14.0)
 	label.add_theme_font_size_override("font_size", 13)
 	label.add_theme_color_override("font_color", Color(0.62, 0.66, 0.74))
+	label.top_level = true
 	add_child(label)
 	volume_slider = HSlider.new()
 	volume_slider.name = "VolumeSlider"
@@ -1502,6 +1500,7 @@ func _build_volume() -> void:
 	# ends short of the board's left edge, where the debug line starts
 	volume_slider.size = Vector2(126.0, 20.0)
 	volume_slider.value_changed.connect(DDSfx.set_volume)
+	volume_slider.top_level = true
 	add_child(volume_slider)
 
 
@@ -1515,6 +1514,7 @@ func _build_shelf() -> void:
 	shelf_grid.set_kinds(DDCard.all_kinds())
 	shelf_grid.visible = false
 	shelf_grid.card_pressed.connect(_on_shelf_card)
+	shelf_grid.top_level = true
 	add_child(shelf_grid)
 	relic_shelf = DDCardGrid.new()
 	relic_shelf.name = "RelicShelf"
@@ -1524,6 +1524,7 @@ func _build_shelf() -> void:
 	relic_shelf.set_relics(RELIC_DB.RELICS.keys())
 	relic_shelf.visible = false
 	relic_shelf.relic_pressed.connect(debug_toggle_relic)
+	relic_shelf.top_level = true
 	add_child(relic_shelf)
 
 
@@ -1854,8 +1855,8 @@ func set_view_mode(m: int) -> void:
 		# hidden hand: the column is the opponent's relics (drawn by the arena,
 		# _draw_opponent_corner); Tab: their hand face up in it, as before
 		panels[1].visible = m == 1 and not match_over
-		panels[1].size = OPP_COLUMN.size
-		panels[1].position = OPP_COLUMN.position
+		panels[1].size = OPP_HAND.size
+		panels[1].position = OPP_HAND.position
 	if m == 0 and selected_player == 1:
 		selected_player = -1
 		selected_index = -1
@@ -3277,7 +3278,7 @@ func _draw_ability_aim() -> void:
 	if ability_aim < 0 or match_over:
 		return
 	var p: int = ability_aim
-	var mouse := get_global_mouse_position()
+	var mouse := get_local_mouse_position()
 	var hot: Node = ability_target_at(p, mouse)
 	for u in ability_targets(p):
 		var col := Color(1.0, 0.25, 0.2)
@@ -4169,7 +4170,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_tree().reload_current_scene()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var am := get_global_mouse_position()
+		var am := get_local_mouse_position()
 		var king: Node = _king_of(0)
 		var on_king: bool = is_instance_valid(king) and king.position.distance_to(am) < float(TILE) * 1.15
 		if on_king and ability_aim == 0 and ability_target_at(0, am) == king:
@@ -4179,7 +4180,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if match_over:
 			return
-		var world: Vector2 = event.position
+		var world: Vector2 = to_local(event.position)
 		if ability_aim >= 0:
 			# an armed ability owns the click: a unit under it fires it; anywhere
 			# else keeps it armed (right-click or Esc puts it away)

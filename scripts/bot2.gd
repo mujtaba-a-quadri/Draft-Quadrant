@@ -33,7 +33,95 @@ var push_value := 0.0
 var target_tower: Node = null
 
 
+## A full purse earns nothing, so v2 spends it: it thinks at once and, when no
+## play scores, attacks anyway (_force_spend). The warning (TELEGRAPH_TIME) still
+## shows, so a card lands within a second of the purse filling.
+const FULL_THINK := 0.1
+
+
+func _spends_when_full() -> bool:
+	return true
+
+
+func _is_full() -> bool:
+	return float(arena.gold[player]) >= float(arena.gold_max) - 0.001
+
+
+func sim_tick(delta: float) -> void:
+	if arena != null and _spends_when_full() and not armed and _is_full():
+		think_cd = minf(think_cd, FULL_THINK)
+	super.sim_tick(delta)
+
+
 func _decide() -> void:
+	_decide_scored()
+	if not armed and _spends_when_full() and _is_full():
+		_force_spend()
+
+
+## The best troop or building there is a legal spot for, whatever it scores: the
+## big ones start a push from the back, the rest go to the bridge, both on the
+## weaker tower's side. With only spells in hand, one is thrown at that tower.
+func _force_spend() -> void:
+	_perceive()
+	_choose_state()
+	if target_tower == null:
+		return
+	var lane: float = float(arena.tile_of(target_tower.position).x) + 0.5
+	var best := {}
+	var spell := {}
+	var hand: Array = arena.hands[player]
+	for i in hand.size():
+		var kind := String(hand[i])
+		if not _is_affordable(i) or DDCard.get_card(kind).has("dominion"):
+			continue
+		if DDCard.casts_like_spell(kind):
+			if spell.is_empty() and arena.can_deploy(player, kind, target_tower.position):
+				spell = {"kind": kind, "pos": target_tower.position, "index": i}
+			continue
+		var cost: int = DDCard.cost(kind)
+		var big: bool = cost >= 5 or (DDBotMatrix.roles_of(kind) as Array).has("tank")
+		var row: float = (22.5 if big else 16.5) if player == 0 else (7.5 if big else 13.5)
+		var at := _nearest_legal(kind, arena.tile_center(lane, row))
+		if at == Vector2.INF:
+			continue
+		# the score without its price: the gold is wasted if it is not spent
+		var s: float = _score(kind, at) + float(cost) * 0.6
+		if best.is_empty() or s > float(best["score"]):
+			best = {"score": s, "kind": kind, "pos": at, "index": i}
+	var chosen: Dictionary = best if not best.is_empty() else spell
+	if chosen.is_empty():
+		return
+	pending_kind = String(chosen["kind"])
+	pending_pos = chosen["pos"]
+	hover_index = int(chosen["index"])
+	armed = true
+	arm_t = TELEGRAPH_TIME + rng.randf() * 0.2
+
+
+func _is_affordable(i: int) -> bool:
+	var kind := String(arena.hands[player][i])
+	return float(arena.gold[player]) >= float(DDCard.cost(kind)) and not arena.card_locked(player, i)
+
+
+## The legal tile closest to `want`, looking at the whole board (a water troop's
+## spots can be far from it), or INF.
+func _nearest_legal(kind: String, want: Vector2) -> Vector2:
+	if arena.can_deploy(player, kind, want):
+		return want
+	var best := Vector2.INF
+	var best_d := INF
+	for row in DDBoard.GRID_H:
+		for col in DDBoard.GRID_W:
+			var at: Vector2 = arena.tile_center(float(col) + 0.5, float(row) + 0.5)
+			var d: float = at.distance_squared_to(want)
+			if d < best_d and arena.can_deploy(player, kind, at):
+				best_d = d
+				best = at
+	return best
+
+
+func _decide_scored() -> void:
 	var hand: Array = arena.hands[player]
 	if hand.is_empty():
 		return

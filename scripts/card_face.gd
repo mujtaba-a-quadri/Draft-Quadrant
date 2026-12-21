@@ -232,6 +232,33 @@ static func card(ci: CanvasItem, kind: String, r: Rect2, with_desc: bool, alpha:
 	_a = 1.0
 
 
+const HEADER_SHADOW := Color(0.36, 0.36, 0.4)
+
+
+## "Name  ·  80 HP" in opaque white over a grey drop shadow, centred above `r`:
+## the label of the see-through card held over the board. It stays inside
+## `bounds` (the screen, in the same coordinates). Set `plus` first.
+static func held_label(ci: CanvasItem, kind: String, r: Rect2, bounds: Rect2) -> void:
+	if kind == "" or r.size.x < 26.0:
+		return
+	var font: Font = ThemeDB.fallback_font
+	var s: float = r.size.x / 300.0
+	var up := plus.a > 0.0
+	var d: Dictionary = DDCard.upgraded(kind) if up else DDCard.get_card(kind)
+	var text := String(d["name"]) + ("+" if up else "")
+	var hp_txt := _hp_text(d, DDCard.UPGRADE_MULT if up and not DDCard.has_own_upgrade(kind) else 1.0)
+	if hp_txt != "":
+		text += "  ·  %s HP" % hp_txt
+	var sz := int(maxi(8, int(20.0 * s)) * 2.25)
+	var w: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	var drop := Vector2(0.0, maxf(1.5, 3.0 * s) * 1.5)
+	var at := Vector2(r.get_center().x - w * 0.5, r.position.y - 6.0)
+	at.x = clampf(at.x, bounds.position.x + 4.0, bounds.end.x - w - 4.0)
+	at.y = maxf(at.y, bounds.position.y + font.get_ascent(sz) + 2.0)
+	ci.draw_string(font, at + drop, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, HEADER_SHADOW)
+	ci.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, Color.WHITE)
+
+
 ## Where `_card` puts the art window for a card drawn in `r` (the hand asks, to
 ## drop the art when troops stand behind it). Same budget as `_card`.
 static func art_rect(kind: String, r: Rect2, with_desc: bool = false) -> Rect2:

@@ -300,14 +300,16 @@ func _layout_cards() -> void:
 # --------------------------------------------------------- board-facing hooks
 
 func is_over_board(local: Vector2) -> bool:
-	return arena != null and arena.board_rect().has_point(global_position + local)
+	return arena != null and arena.board_rect().has_point(arena.to_local(global_position + local))
 
 
 ## Where a lifted card previews. The arena owns the aiming rules — including the
 ## Firebolt's troop lock, which follows a troop instead of snapping to tiles.
 func snap_world(local: Vector2) -> Vector2:
-	var world: Vector2 = global_position + local
-	return arena.aim_point(world) if arena != null else world
+	if arena == null:
+		return global_position + local
+	# given and returned in screen coordinates; the arena aims in its own
+	return arena.to_global(arena.aim_point(arena.to_local(global_position + local)))
 
 
 ## Can this player pay for the card right now?
@@ -339,12 +341,12 @@ func lock_left_for(id: int) -> float:
 
 ## Any living troop under this global rect (a hovered card's art window).
 func units_under(rect: Rect2) -> bool:
-	return arena != null and arena.any_units_under(rect)
+	return arena != null and arena.any_units_under(arena.get_transform().affine_inverse() * rect)
 
 
 ## Alpha a hovered card takes: solid, or see-through with troops behind it.
 func hover_alpha_for(rect: Rect2) -> float:
-	if arena != null and arena.any_units_under(rect):
+	if units_under(rect):
 		return HOVER_OCCLUDED_ALPHA
 	return HOVER_ALPHA
 
@@ -532,7 +534,7 @@ func _input(event: InputEvent) -> void:
 	if arena == null or drag_card == null:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		var world := get_global_mouse_position()
+		var world: Vector2 = arena.get_local_mouse_position()
 		if arena.board_rect().has_point(world):
 			arena.try_deploy_at(world)
 		get_viewport().set_input_as_handled()
@@ -680,7 +682,7 @@ var pending_face_down := {}
 
 ## `id` is the card arriving, `played_id` the copy it replaces.
 func note_arrival(id: int, world: Vector2, played_id: int = -1, face_down: bool = false) -> void:
-	pending_arrivals[id] = world
+	pending_arrivals[id] = arena.to_global(world)
 	if face_down:
 		pending_face_down[id] = true
 	# the card being replaced does not fly home as well

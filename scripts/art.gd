@@ -588,6 +588,8 @@ static func flammenmeister(ci: CanvasItem, r: float, t: float, ready: bool, team
 	var glow := Color(1.0, 0.62, 0.15)
 	var skin := Color(1.0, 0.82, 0.32)
 	var collar := banner_color(team_col)
+	# the fire's own, slower clock: livelier while the ability is ready
+	var ft: float = t * (2.0 / 3.0 if ready else 1.0 / 3.0)
 	# the head flame first, so the face and collar sit in front of it
 	var head := Vector2(r * 0.06 * f, -r * 0.5 + breath)
 	var tall: float = 1.25 if ready else 1.0
@@ -597,12 +599,12 @@ static func flammenmeister(ci: CanvasItem, r: float, t: float, ready: bool, team
 		var dx: float = float(tongues[k][0])
 		var up: float = float(tongues[k][1]) * tall
 		var root: Vector2 = head + Vector2(dx * r, r * 0.05)
-		flame_tongue(ci, root, root + Vector2(dx * r * 0.5 - f * r * 0.12, -up * r), r * (0.42 - 0.04 * float(k)), t,
+		flame_tongue(ci, root, root + Vector2(dx * r * 0.5 - f * r * 0.12, -up * r), r * (0.42 - 0.04 * float(k)), ft,
 			float(k) * 1.3)
 	# embers drifting up off the tip
 	for i in 3:
-		var p: float = fmod(t * 0.7 + float(i) / 3.0, 1.0)
-		ci.draw_circle(head + Vector2(sin(t * 3.0 + float(i) * 2.0) * r * 0.25, -r * (1.3 + 0.9 * p) * tall),
+		var p: float = fmod(ft * 0.7 + float(i) / 3.0, 1.0)
+		ci.draw_circle(head + Vector2(sin(ft * 3.0 + float(i) * 2.0) * r * 0.25, -r * (1.3 + 0.9 * p) * tall),
 			r * 0.05 * (1.0 - p), Color(1.0, 0.75, 0.3, 1.0 - p))
 	# legs: rock with a glowing seam
 	for s in [-1.0, 1.0]:
@@ -634,7 +636,7 @@ static func flammenmeister(ci: CanvasItem, r: float, t: float, ready: bool, team
 		ci.draw_line(sh.lerp(hand, 0.4), sh.lerp(hand, 0.6), glow, 2.0, true)
 		circle(ci, hand, r * 0.15, skin, 1.6)
 		if s == f and (cast < CAST_SHOW or ready):
-			flame_tongue(ci, hand, hand + Vector2(f * r * 0.15, -r * 0.5), r * 0.16, t, 7.0 + s)
+			flame_tongue(ci, hand, hand + Vector2(f * r * 0.15, -r * 0.5), r * 0.16, ft, 7.0 + s)
 	# the face: a glowing oval under the hair-flame, two narrow eyes, the brow gem
 	ellipse(ci, head, r * 0.3, r * 0.34, skin, 1.8)
 	for s in [-1.0, 1.0]:

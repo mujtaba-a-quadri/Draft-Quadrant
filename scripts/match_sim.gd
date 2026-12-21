@@ -404,9 +404,12 @@ func _walk(trace) -> String:
 		for name in fields:
 			if trace != null:
 				_new_ctx()
-			_feed(n.get(name))
+			# where the arena node sits is only how the board is drawn
+			# (DDBoard.view_transform); bodies' positions are relative to it
+			var value: Variant = Vector2.ZERO if n == arena and name == "position" else n.get(name)
+			_feed(value)
 			if trace != null:
-				trace["%d %s %s" % [i, cls, name]] = _digest() + " " + _text(n.get(name))
+				trace["%d %s %s" % [i, cls, name]] = _digest() + " " + _text(value)
 	_index.clear()
 	return "" if trace != null else _digest()
 
@@ -525,7 +528,7 @@ func finish() -> void:
 		print("HASHLOG end f=%d %s" % [frame, end_hash])
 	if replaying:
 		var v := verdict()
-		var same := result == replay_result or replay_result.is_empty()
+		var same := replay_result.is_empty() or same_result(result, replay_result)
 		print("REPLAY %s frame=%d winner=%d hp0=%.0f hp1=%.0f" % ["match" if same else "DIVERGED",
 			frame, int(result["winner"]), float(result["hp"][0]), float(result["hp"][1])])
 		if not same:
@@ -559,7 +562,7 @@ func verdict() -> Dictionary:
 	var result := result_now()
 	var ok := true
 	var reason := ""
-	if not replay_result.is_empty() and result != replay_result:
+	if not replay_result.is_empty() and not same_result(result, replay_result):
 		ok = false
 		reason = "result differs: got %s, expected %s" % [JSON.stringify(result), JSON.stringify(replay_result)]
 	elif _diverged_at >= 0:
@@ -575,6 +578,12 @@ func verdict() -> Dictionary:
 		reason = "not hashed"
 	return {"ok": ok, "reason": reason, "frame": frame, "checkpoints": hashes.size(),
 		"result": result, "expected": replay_result}
+
+
+## A result read back from a log can be a last bit off the one just computed, so
+## the two are compared as written out (HP is already rounded to 0.001).
+static func same_result(a: Dictionary, b: Dictionary) -> bool:
+	return JSON.stringify(a) == JSON.stringify(b)
 
 
 ## What a replay is checked by: who won, when, and every tower's HP.

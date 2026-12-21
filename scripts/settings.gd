@@ -11,8 +11,8 @@ extends RefCounted
 
 const FILE := "user://settings.cfg"
 
-## the defaults are the arena's own Left_Color / Right_Color
-const LEFT_DEFAULT := Color(0.306, 0.517, 0.151)
+## orange for you, teal for the enemy (both are PALETTE swatches)
+const LEFT_DEFAULT := Color(0.94, 0.47, 0.1)
 const RIGHT_DEFAULT := Color(0.168, 0.578, 0.523)
 
 ## The swatches the options page offers.
@@ -28,7 +28,7 @@ static var sfx := 1.0
 static var music := 1.0
 ## [left, right]
 static var colors: Array = [LEFT_DEFAULT, RIGHT_DEFAULT]
-static var commander: Array = [false, false]
+static var commander: Array = [true, true]
 ## The name the other players see in a lobby.
 static var player_name := "Player"
 
@@ -46,8 +46,8 @@ static func ensure() -> void:
 	for i in 2:
 		if not (colors[i] is Color):
 			colors[i] = [LEFT_DEFAULT, RIGHT_DEFAULT][i]
-	commander = [bool(cfg.get_value("colors", "left_commander", false)),
-		bool(cfg.get_value("colors", "right_commander", false))]
+	commander = [bool(cfg.get_value("colors", "left_commander", true)),
+		bool(cfg.get_value("colors", "right_commander", true))]
 	player_name = String(cfg.get_value("net", "name", "Player"))
 
 
