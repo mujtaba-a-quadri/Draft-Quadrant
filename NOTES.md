@@ -331,14 +331,18 @@ Useful flags: `--bots=both|off`, `--ability=tentacle|shiesty`, `--colors=#hex,#h
   past 100 every third (`unit.CROWD_STEP`, staggered by instance id).
 * **Vector art is the expensive part of a crowd.** Inside Godot a circle costs
   ~8 us, an oval or outlined polygon 10 - 20 us, a 48 segment antialiased arc
-  20 us, a plain line 0.4 us, so a unit's art is 150 - 260 us a frame. The swarm
-  summons (Raptor and Rat Skeletons, `sprite_cache.gd`) draw each pose of their
-  walk loop once per side colour and facing into a texture at 2x and then draw
-  that. Their art must loop: every motion's speed a multiple of the kind's entry
-  in `sprite_cache.KINDS`. Measured windowed on the dev machine (2026-11-24):
-  200 fighting Raptor Skeletons about 230 fps (was 7.5), 100 Militia (vector
-  art) about 50 fps (was 7.5). A kind added to `KINDS` must not draw anything
-  that depends on its own state beyond facing and the walk clock.
+  20 us, a plain line 0.4 us, so a unit's art is 150 - 260 us a frame, and one
+  draw call a shape. So unit bodies go through `unit._art()`, which draws a pose
+  from the shared atlas in `sprite_cache.gd` (the art itself is drawn live until
+  the pose is ready). A pose is the art call with the clock rounded to 16 steps
+  of a loop (`MOVE_W` per kind while walking, a slow sway otherwise) and every
+  other number to 0.125; a motion that does not fit the loop jumps slightly.
+  `LIVE_KINDS` (and Ammit mid-gulp) are never cached; a kind whose art takes an
+  unbounded value belongs there. Side towers are cached the same way; each
+  commander is its own picture redrawn every 4th frame. Auras, bars, statuses
+  and weapon effects are still drawn live. A crowd of 40 different units,
+  2026-12-21: 3000 draw calls and 18 ms a frame live, about 800 - 1000 and
+  3.7 ms cached.
 * **Gameplay ticks in `sim_tick(delta)`, never `_physics_process`** (§19). A
   new node with a `_physics_process` that changes the fight runs outside the
   match clock: it misses speed-up, falls out of order and breaks replays. Count

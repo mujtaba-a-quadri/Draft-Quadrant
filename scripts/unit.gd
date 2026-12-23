@@ -88,7 +88,6 @@ var staff_to := 0.0
 ## picture of the wind catching her cloak as they open.
 const PENTAGRAM := preload("res://scripts/pentagram.gd")
 const SOUL_RITE := preload("res://scripts/soul_rite.gd")
-const SPRITE_CACHE := preload("res://scripts/sprite_cache.gd")
 const FERRY := preload("res://scripts/ferry.gd")
 const BEAM_SHOW := 0.22
 const CLOAK_WIND := 1.0
@@ -1448,8 +1447,8 @@ func _waypoint(goal: Vector2) -> Vector2:
 		return arena.terrain.swim_point(position, goal)
 	if amphibian:
 		# no bridge needed
-		return goal
-	return arena.route_point(position, goal)
+		return arena.around_towers(position, goal, radius_t, target)
+	return arena.around_towers(position, arena.route_point(position, goal), radius_t, target)
 
 
 ## After a step from `old`: a water troop may not climb out onto land, and (on a
@@ -4723,6 +4722,14 @@ func _die() -> void:
 	queue_free()
 
 
+## The body's art, from the pose cache (sprite_cache.gd) or live while the pose
+## is not there yet: `args` as the DDArt call takes them after the canvas.
+func _art(fn: Callable, args: Array, t_at: int) -> void:
+	var px: float = (own_radius if riding else radius_t) * arena.TILE
+	if not arena.sprite_cache().draw(self, kind, fn, args, t_at, px, moved_this_frame):
+		fn.callv([self] + args)
+
+
 func _draw() -> void:
 	var px: float = (own_radius if riding else radius_t) * arena.TILE
 	if headless:
@@ -4822,64 +4829,63 @@ func _draw() -> void:
 	# every unit is outlined in a darker shade of its own team's colour
 	var ink: Color = arena.team_ink(int(team))
 	if kind == "hedgehog":
-		DDArt.hedgehog(self, px, facing, clock, curled, ink)
+		_art(DDArt.hedgehog, [px, facing, clock, curled, ink], 2)
 	elif kind == "obsidian":
-		DDArt.whelp(self, px, facing, clock, curled, false, ink)
+		_art(DDArt.whelp, [px, facing, clock, curled, false, ink], 2)
 	elif kind == "wu":
 		if rage_t > 0.0:
 			var rp: float = 0.5 + 0.5 * sin(clock * 14.0)
 			draw_circle(Vector2.ZERO, px * (1.25 + 0.1 * rp), Color(1.0, 0.15, 0.1, 0.18 + 0.14 * rp))
-		DDArt.bonobo(self, px, facing, clock, {"staff": staff_out, "walk": state == S.APPROACH,
-			"swing": staff_anim_t > 0.0, "rage": rage_t > 0.0}, ink)
+		_art(DDArt.bonobo, [px, facing, clock, {"staff": staff_out, "walk": state == S.APPROACH,
+			"swing": staff_anim_t > 0.0, "rage": rage_t > 0.0}, ink], 2)
 	elif kind == "gilgamesh":
-		DDArt.gilgamesh(self, px, facing, clock, {"lashing": whip_t > 0.0, "walk": state == S.APPROACH},
-			ink, arena.team_color(int(team)))
+		_art(DDArt.gilgamesh, [px, facing, clock, {"lashing": whip_t > 0.0, "walk": state == S.APPROACH}, ink, arena.team_color(int(team))], 2)
 	elif kind == "frog":
 		var air := 0.0
 		if frog_leaping:
 			air = 1.0
 		elif frog_hop_t > 0.0:
 			air = 0.7
-		DDArt.dart_frog(self, px, facing, clock, air, ink, DDArt.frog_stripe(arena.team_color(int(team))))
+		_art(DDArt.dart_frog, [px, facing, clock, air, ink, DDArt.frog_stripe(arena.team_color(int(team)))], 2)
 	elif kind == "phalanx":
 		var sh := 0
 		if shield_hp > 0.0:
 			sh = 2 if shield_up else 1
 		var smax := float(shield_cfg.get("hp", 1.0))
-		DDArt.spartan(self, px, facing, clock, {"shield": sh, "dent": 1.0 - shield_hp / maxf(1.0, smax),
+		_art(DDArt.spartan, [px, facing, clock, {"shield": sh, "dent": 1.0 - shield_hp / maxf(1.0, smax),
 			"poke": 1.0 - poke_t / POKE_SHOW, "stab": 1.0 - stab_t / STAB_SHOW if stab_t > 0.0 else 0.0,
-			"walk": state == S.APPROACH and moved_this_frame}, ink, arena.team_color(int(team)))
+			"walk": state == S.APPROACH and moved_this_frame}, ink, arena.team_color(int(team))], 2)
 		if shield_hit_t > 0.0 and shield_up:
 			draw_arc(Vector2(px * 0.42 * facing, -px * 0.12), px * 0.62, 0.0, TAU, 20, Color(1, 1, 1, shield_hit_t * 3.0), 2.0, true)
 	elif kind == "wolves":
-		DDArt.wolf(self, px, facing, clock, {"run": moved_this_frame,
-			"bite": attack_stretch / ATTACK_STRETCH}, ink)
+		_art(DDArt.wolf, [px, facing, clock, {"run": moved_this_frame,
+			"bite": attack_stretch / ATTACK_STRETCH}, ink], 2)
 	elif kind == "meerkats":
-		DDArt.meerkat(self, px, facing, clock, moved_this_frame, ink)
+		_art(DDArt.meerkat, [px, facing, clock, moved_this_frame, ink], 2)
 	elif kind == "rat" or kind == "mouse":
 		# the Rodent Gang: legs patter only while moving
-		DDArt.rodent(self, px, facing, clock if moved_this_frame else 0.0, kind == "mouse", ink)
+		_art(DDArt.rodent, [px, facing, clock if moved_this_frame else 0.0, kind == "mouse", ink], 2)
 	elif kind == "goatrider":
-		DDArt.goat_rider(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+		_art(DDArt.goat_rider, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
 			"ram": 1.0 - ram_t / RAM_SHOW if ram_t > 0.0 else 0.0,
 			"chop": 1.0 - chop_t / CHOP_SHOW if chop_t > 0.0 else 0.0,
-			"puff": puff_t / PUFF_SHOW}, ink)
+			"puff": puff_t / PUFF_SHOW}, ink], 2)
 	elif kind == "ballista":
 		# wheeled forward with the back lifted while it walks; set down, the
 		# winch draws the string back as the next shot comes due
 		var wind := 0.0
 		if state == S.ATTACK and interval > 0.0:
 			wind = clampf(1.0 - atk_cd / interval, 0.0, 1.0)
-		DDArt.ballista(self, px, facing, clock, {"move": moved_this_frame, "draw": wind}, ink)
+		_art(DDArt.ballista, [px, facing, clock, {"move": moved_this_frame, "draw": wind}, ink], 2)
 	elif kind == "militia":
-		DDArt.militia(self, px, facing, clock, attack_stretch / ATTACK_STRETCH, ink)
+		_art(DDArt.militia, [px, facing, clock, attack_stretch / ATTACK_STRETCH, ink], 2)
 	elif kind == "brawler":
 		# picture only: the claw rakes down on the hit and is back up a quarter
 		# second later
 		var rake := 0.0
 		if state == S.ATTACK and interval > 0.0:
 			rake = clampf(1.0 - (interval - atk_cd) / 0.25, 0.0, 1.0)
-		DDArt.lizard_brawler(self, px, facing, clock, rake, ink)
+		_art(DDArt.lizard_brawler, [px, facing, clock, rake, ink], 2)
 	elif kind == "moose":
 		# picture only: head down through the wind-up and the pulse, the front
 		# legs rising as the next stomp comes due, the hind legs out on a kick
@@ -4891,20 +4897,20 @@ func _draw() -> void:
 		var mrear := 0.0
 		if state == S.ATTACK and interval > 0.0 and kick_t <= 0.0 and not grav_winding:
 			mrear = clampf((1.0 - atk_cd / interval - 0.4) / 0.6, 0.0, 1.0)
-		DDArt.moose(self, px, facing, clock, {"walk": moved_this_frame, "head": mhead, "rear": mrear,
-			"kick": kick_t / KICK_SHOW, "glow": maxf(mhead, grav_pulse_t / GRAV_PULSE_SHOW)}, ink)
+		_art(DDArt.moose, [px, facing, clock, {"walk": moved_this_frame, "head": mhead, "rear": mrear,
+			"kick": kick_t / KICK_SHOW, "glow": maxf(mhead, grav_pulse_t / GRAV_PULSE_SHOW)}, ink], 2)
 	elif kind == "elf":
 		# picture only: the string comes back as the next shot comes due
 		var pull := 0.0
 		if state == S.ATTACK and interval > 0.0:
 			pull = clampf(1.0 - atk_cd / interval, 0.0, 1.0)
-		DDArt.elf_archer(self, px, facing, clock, pull, ink)
+		_art(DDArt.elf_archer, [px, facing, clock, pull, ink], 2)
 	elif kind == "archibald":
 		# picture only: the bowstring comes back as the next shot comes due
 		var pull_a := 0.0
 		if state == S.ATTACK and interval > 0.0:
 			pull_a = clampf(1.0 - atk_cd / interval, 0.0, 1.0)
-		DDArt.archibald(self, px, facing, clock, pull_a, ink)
+		_art(DDArt.archibald, [px, facing, clock, pull_a, ink], 2)
 	elif kind == "mantis" or kind == "mantisf":
 		if rage_t > 0.0:
 			var mp: float = 0.5 + 0.5 * sin(clock * 14.0)
@@ -4916,15 +4922,15 @@ func _draw() -> void:
 		var raise := 0.0
 		if state == S.ATTACK and target != null and is_instance_valid(target):
 			raise = clampf(1.0 - atk_cd / CLAW_WINDUP, 0.0, 1.0)
-		DDArt.mantis(self, px, facing, clock, {"female": kind == "mantisf",
+		_art(DDArt.mantis, [px, facing, clock, {"female": kind == "mantisf",
 			"walk": state == S.APPROACH and moved_this_frame, "chop": chop, "raise": raise,
-			"leap": devour_phase == 1, "bite": devour_phase == 2}, ink)
+			"leap": devour_phase == 1, "bite": devour_phase == 2}, ink], 2)
 	elif kind == "ant":
-		DDArt.ant(self, px, facing, clock, ink)
+		_art(DDArt.ant, [px, facing, clock, ink], 2)
 	elif kind == "anthill":
-		DDArt.anthill(self, px, clock, ink)
+		_art(DDArt.anthill, [px, clock, ink], 1)
 	elif kind == "spideregg":
-		DDArt.creature(self, kind, px, facing, clock, 0.0, false, ink)
+		_art(DDArt.creature, [kind, px, facing, clock, 0.0, false, ink], 3)
 		# the brood showing through the silk: one dark speck per spiderling it
 		# would let out right now
 		var brood := hatch_count()
@@ -4932,28 +4938,28 @@ func _draw() -> void:
 			var a: float = TAU * float(i) / 8.0 - PI * 0.5
 			draw_circle(Vector2(cos(a) * px * 0.5, sin(a) * px * 0.62), px * 0.11, Color(0.35, 0.2, 0.1, 0.8))
 	elif kind == "enkidu":
-		DDArt.enkidu(self, px, facing, clock, {"spear": spear_away <= 0.0, "walk": state == S.APPROACH,
-			"strike": attack_stretch / ATTACK_STRETCH}, ink)
+		_art(DDArt.enkidu, [px, facing, clock, {"spear": spear_away <= 0.0, "walk": state == S.APPROACH,
+			"strike": attack_stretch / ATTACK_STRETCH}, ink], 2)
 	elif kind == "neko":
-		DDArt.nekomancer(self, px, facing, clock, {"wind": cloak_t / CLOAK_WIND,
-			"cast": beam_t / BEAM_SHOW, "walk": state == S.APPROACH}, ink, arena.team_color(int(team)))
+		_art(DDArt.nekomancer, [px, facing, clock, {"wind": cloak_t / CLOAK_WIND,
+			"cast": beam_t / BEAM_SHOW, "walk": state == S.APPROACH}, ink, arena.team_color(int(team))], 2)
 	elif kind == "honeycreeper":
-		DDArt.bird(self, px, facing, clock, bird_lead, ink)
+		_art(DDArt.bird, [px, facing, clock, bird_lead, ink], 2)
 	elif kind == "drake":
 		var land_k := -1.0
 		if drake_phase == DRAKE_LAND:
 			land_k = clampf(drake_t / maxf(0.05, float(drake_cfg["land_time"])), 0.0, 1.0)
-		DDArt.drake(self, px, facing, clock, {"fly": flying, "tuck": drake_tuck, "land": land_k,
-			"claw": attack_stretch / ATTACK_STRETCH if not flying else 0.0, "breath": breath_t / BREATH_SHOW}, ink)
+		_art(DDArt.drake, [px, facing, clock, {"fly": flying, "tuck": drake_tuck, "land": land_k,
+			"claw": attack_stretch / ATTACK_STRETCH if not flying else 0.0, "breath": breath_t / BREATH_SHOW}, ink], 2)
 	elif kind == "dragon":
-		DDArt.dragon(self, px, facing, clock, flying, 0.0, ink)
+		_art(DDArt.dragon, [px, facing, clock, flying, 0.0, ink], 2)
 		if flying:
 			_draw_maw_flame(px)
 	elif kind == "valkyrie":
 		# a walk until the charge, then the horse stretches out and the lance
 		# comes down; a hit drives the lance on
-		DDArt.valkyrie(self, px, facing, clock, {"run": state == S.APPROACH, "charge": charge_pose,
-			"strike": attack_stretch / ATTACK_STRETCH, "twirl": _valk_twirl()}, ink, arena.team_color(int(team)))
+		_art(DDArt.valkyrie, [px, facing, clock, {"run": state == S.APPROACH, "charge": charge_pose,
+			"strike": attack_stretch / ATTACK_STRETCH, "twirl": _valk_twirl()}, ink, arena.team_color(int(team))], 2)
 	elif kind == "ammit":
 		# a prowl while she walks, a rake on each claw hit; through a gulp, the
 		# bite, the regal sit and the swallow (_gulp_pose)
@@ -4962,75 +4968,78 @@ func _draw() -> void:
 			gp = _gulp_pose(clampf(gulp_s / maxf(0.3, float(gulp_cfg.get("time", 1.9))), 0.0, 1.0))
 		else:
 			gp = {"walk": state == S.APPROACH and moved_this_frame, "rake": attack_stretch / ATTACK_STRETCH}
-		DDArt.ammit(self, px, facing, clock, gp, ink)
+		if gulp_s >= 0.0:
+			DDArt.ammit(self, px, facing, clock, gp, ink)
+		else:
+			_art(DDArt.ammit, [px, facing, clock, gp, ink], 2)
 	elif kind == "beetle":
 		# the abdomen swung forward under the legs; the spray out of its tip
-		DDArt.bombardier(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
-			"aim": spray_pose}, ink)
+		_art(DDArt.bombardier, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"aim": spray_pose}, ink], 2)
 		if spray_phase == 2:
 			_draw_spray(px)
 	elif kind == "culverin":
 		var fire := -1.0
 		if snap_t > 0.0:
 			fire = 1.0 - snap_t / SNAP_SHOW
-		DDArt.culverin_goblin(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+		_art(DDArt.culverin_goblin, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
 			"fire": fire, "reload": clampf(atk_cd / maxf(0.1, interval), 0.0, 1.0) if snap_t <= 0.0 else 0.0,
-			"kick": knock_time > 0.0}, ink)
+			"kick": knock_time > 0.0}, ink], 2)
 	elif kind == "mantisshrimp":
-		DDArt.mantis_shrimp(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
-			"wind": punch_wind(), "punch": punch_t / PUNCH_SHOW}, ink)
+		_art(DDArt.mantis_shrimp, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"wind": punch_wind(), "punch": punch_t / PUNCH_SHOW}, ink], 2)
 	elif kind == "dolphin":
 		# picture only: nose up out of the water, over, and in head first
 		var air := -1.0
 		if breach_t >= 0.0:
 			air = clampf(breach_t / float(charge_cfg["breach"]["time"]), 0.0, 1.0)
-		DDArt.dolphin(self, px * 1.25, facing, clock, {"swim": moved_this_frame, "charge": charge_pose,
-			"air": air, "ram": attack_stretch / ATTACK_STRETCH}, ink)
+		_art(DDArt.dolphin, [px * 1.25, facing, clock, {"swim": moved_this_frame, "charge": charge_pose,
+			"air": air, "ram": attack_stretch / ATTACK_STRETCH}, ink], 2)
 	elif kind == "rolypoly":
 		# picture only: a ball spinning along while it rolls, uncurling after;
 		# a headbutt on each hit
-		DDArt.roly_poly(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame and not tumbling,
+		_art(DDArt.roly_poly, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame and not tumbling,
 			"curl": curl_pose, "spin": tumble_spin * (1.0 if team == 0 else -1.0), "trail": -tumble_dir,
-			"strike": attack_stretch / ATTACK_STRETCH}, ink)
+			"strike": attack_stretch / ATTACK_STRETCH}, ink], 2)
 	elif kind == "bugssassin":
 		# picture only: the blades on each strike, a wider sweep out of the cloak;
 		# see-through while cloaked comes from modulate (_tick_cloak)
-		DDArt.bugssassin(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
-			"strike": attack_stretch / ATTACK_STRETCH, "ambush": ambush_t / AMBUSH_SHOW, "cloak": cloak_fade}, ink)
+		_art(DDArt.bugssassin, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+			"strike": attack_stretch / ATTACK_STRETCH, "ambush": ambush_t / AMBUSH_SHOW, "cloak": cloak_fade}, ink], 2)
 	elif kind == "hallucigenia":
 		# picture only: a few legs a side step at a time; up on the back legs
 		# at the building, the chin tentacles tickling on each hit
-		DDArt.hallucigenia(self, px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
+		_art(DDArt.hallucigenia, [px, facing, clock, {"walk": state == S.APPROACH and moved_this_frame,
 			"stand": stand_pose, "tickle": attack_stretch / ATTACK_STRETCH, "prick": prick_t / PRICK_SHOW,
-			"seed": get_instance_id()}, ink)
+			"seed": get_instance_id()}, ink], 2)
 	elif kind == "scuba":
 		# picture only: flat out and finning in water, flapping along on land;
 		# the gun is empty until the spear is all the way back
-		DDArt.scuba(self, px * 1.15, facing, clock, {"swim": amphibian and arena.in_water(self),
-			"move": moved_this_frame, "empty": atk_cd > 0.0}, ink)
+		_art(DDArt.scuba, [px * 1.15, facing, clock, {"swim": amphibian and arena.in_water(self),
+			"move": moved_this_frame, "empty": atk_cd > 0.0}, ink], 2)
 	elif kind == "groupers":
 		# picture only: the tail beats as it swims, the mouth opens on a bite
-		DDArt.grouper(self, px * 1.15, facing, clock + float(get_instance_id() % 7) * 0.4, {"swim": moved_this_frame,
-			"bite": attack_stretch / ATTACK_STRETCH}, ink)
+		_art(DDArt.grouper, [px * 1.15, facing, clock + float(get_instance_id() % 7) * 0.4, {"swim": moved_this_frame,
+			"bite": attack_stretch / ATTACK_STRETCH}, ink], 2)
 	elif kind == "nessie":
 		# picture only: the flippers rear as the next slap comes due and come
 		# down on it; the mouth opens on the beam
 		var rear := 0.0
 		if ferry.flippers and state == S.ATTACK:
 			rear = clampf(1.0 - atk_cd / FLIP_WINDUP, 0.0, 1.0)
-		DDArt.nessie(self, px, facing, clock, {"swim": moved_this_frame, "rear": rear,
-			"slap": flip_t / FLIP_SHOW, "beam": beam_t / BEAM_SHOW}, ink)
+		_art(DDArt.nessie, [px, facing, clock, {"swim": moved_this_frame, "rear": rear,
+			"slap": flip_t / FLIP_SHOW, "beam": beam_t / BEAM_SHOW}, ink], 2)
 	elif kind == "shrimp":
 		# the claw cocked open, slammed shut on a snap (the flash at its tip)
 		var snap := -1.0
 		if snap_t > 0.0:
 			snap = 1.0 - snap_t / SNAP_SHOW
-		DDArt.pistol_shrimp(self, px, facing, clock, {"snap": snap,
-			"walk": state == S.APPROACH and moved_this_frame, "kick": knock_time > 0.0}, ink)
+		_art(DDArt.pistol_shrimp, [px, facing, clock, {"snap": snap,
+			"walk": state == S.APPROACH and moved_this_frame, "kick": knock_time > 0.0}, ink], 2)
 	elif kind == "lich":
 		# the scythe in his hands, or out of them while the sweep is drawn below;
 		# his banked souls circle him
-		DDArt.lich(self, px, facing, clock, swing_t > 0.0, ink)
+		_art(DDArt.lich, [px, facing, clock, swing_t > 0.0, ink], 2)
 		var orbit := mini(soul_count(), 8)
 		for i in orbit:
 			var oa: float = clock * 1.6 + TAU * float(i) / float(maxi(1, orbit))
@@ -5043,7 +5052,7 @@ func _draw() -> void:
 			pose = 1
 		elif swing_t > 0.0 or slam_t > 0.0:
 			pose = 2
-		DDArt.laniakea(self, px, facing, clock, pose, ink)
+		_art(DDArt.laniakea, [px, facing, clock, pose, ink], 2)
 	elif kind == "femme":
 		# needle at her side, straight up for the wind-up, or out of her hands
 		# while the lunge / combo hit is drawn below in board space
@@ -5052,14 +5061,14 @@ func _draw() -> void:
 			fpose = 1
 		elif dash_phase == 2 or needle_t > 0.0:
 			fpose = 2
-		DDArt.femme(self, px, facing, clock, fpose, ink)
+		_art(DDArt.femme, [px, facing, clock, fpose, ink], 2)
 	elif kind == "troll":
 		# picture only: the tree climbs over his head as the next swing comes due,
 		# and is down in front of him the moment it lands
 		var club := 0.45
 		if state == S.ATTACK and interval > 0.0:
 			club = clampf(1.0 - atk_cd / interval, 0.0, 1.0)
-		DDArt.troll(self, px, facing, clock, club, ink)
+		_art(DDArt.troll, [px, facing, clock, club, ink], 2)
 	elif kind == "penny":
 		var ppose := 0
 		var ppf := 0.0
@@ -5080,12 +5089,10 @@ func _draw() -> void:
 			# (picture only: the real facing is left alone)
 			if absf(dodge_center.x - position.x) > 1.0:
 				look = signf(dodge_center.x - position.x)
-		DDArt.penny(self, px, look, clock, ppose, ppf, ink, arena.team_color(int(team)))
+		_art(DDArt.penny, [px, look, clock, ppose, ppf, ink, arena.team_color(int(team))], 2)
 	elif kind == "lizard":
 		# the rifle kicks back (with a muzzle flash) for a moment after each shot
-		DDArt.ink = ink
-		DDArt._lizard(self, px, clock, facing, attack_stretch / ATTACK_STRETCH)
-		DDArt.ink = DDArt.OUTLINE
+		_art(DDArt.lizard_rifle, [px, clock, facing, attack_stretch / ATTACK_STRETCH, ink], 1)
 	elif kind == "chicken":
 		# on the ground; climbing on the spot; then diving, coming down from the
 		# top of the climb as the distance to its target closes
@@ -5101,18 +5108,9 @@ func _draw() -> void:
 				if dive_dist0 > 0.0 and target != null and is_instance_valid(target):
 					left = clampf(position.distance_to(target.position) / dive_dist0, 0.0, 1.0)
 				copts = {"pose": 2, "lift": climb * left}
-		DDArt.rooster(self, px, facing, clock, copts, ink)
-	elif SPRITE_CACHE.handles(kind) and not flying:
-		# a swarm summon: its pre-drawn pose (sprite_cache.gd), or the vector art
-		# while that pose is still being drawn
-		var pose: Array = arena.sprite_cache().pose(kind, px, facing, clock, ink)
-		if pose.is_empty():
-			DDArt.creature(self, kind, px, facing, clock, 0.0, phase2, ink, flying)
-		else:
-			var hs: float = float(pose[2])
-			draw_texture_rect(pose[0], Rect2(-hs, -hs, hs * 2.0, hs * 2.0), false)
+		_art(DDArt.rooster, [px, facing, clock, copts, ink], 2)
 	else:
-		DDArt.creature(self, kind, px, facing, clock, 0.0, phase2, ink, flying)
+		_art(DDArt.creature, [kind, px, facing, clock, 0.0, phase2, ink, flying], 3)
 	if regen_t > 0.0:
 		# Flammenmeister's warmth: a soft glow and little flames rising off it
 		var gl: float = 0.5 + 0.5 * sin(clock * 6.0)

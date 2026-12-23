@@ -196,6 +196,8 @@ is the same size, shrunk so the whole column fits the panel.
   to the tips without reaching them (`--scenario=towerstar` draws the hitbox rings). `--towers=diamond` draws the princess towers as diamond keeps (looks
   only; `res://scenes/tower_mock.tscn` compares the shapes against the hitbox).
   **Taking the commander tower wins the match outright** — princess towers alone never end it.
+  A standing tower is **solid to anything on the ground**: troops walk round it, and no ground
+  troop or building can be placed on it (flyers can). Its ruin is open ground.
 * **Water.** Each half's ground follows its commander (`scripts/terrain.gd`):
   * **Celestial Jelly**: the whole half is **flooded** (still water: a pixel-art
     net of light caustics and twinkling glints; a troop set down in it sends

@@ -250,6 +250,13 @@ func apply_damage(taken: float, _from: Vector2 = Vector2.ZERO, _attacker: Node =
 	return taken
 
 
+## A side tower's body, which only changes as it flashes: from the pose cache.
+## `px` is a little over 2 / SPAN of how far it reaches.
+func _still(fn: Callable, args: Array, px: float) -> void:
+	if not area.sprite_cache().draw(self, "tower", fn, args, -1, px, false):
+		fn.callv([self] + args)
+
+
 func _draw() -> void:
 	var col: Color = area.team_color(int(team))
 	if dead:
@@ -276,8 +283,10 @@ func _draw() -> void:
 		var team_col: Color = col.lightened(0.18)
 		# the tail sweeps away from the board: left side mirrors it outward
 		var sleeping := asleep()
-		DDArt.commander(self, ab, w * 0.62, clock, ready, team_col, int(team) == 0,
-			{"face": face_dir(), "throw": throw_t, "toss": toss_t, "cast": cast_t, "asleep": sleeping})
+		var art_args: Array = [ab, w * 0.62, clock, ready, team_col, int(team) == 0,
+			{"face": face_dir(), "throw": throw_t, "toss": toss_t, "cast": cast_t, "asleep": sleeping}]
+		if not area.sprite_cache().draw_live(self, w * 1.7, DDArt.commander, art_args):
+			DDArt.commander.callv([self] + art_args)
 		if sleeping:
 			# three z's drifting up off the sleeper, each fading as it rises
 			for k in 3:
@@ -286,9 +295,10 @@ func _draw() -> void:
 				draw_string(ThemeDB.fallback_font, zp, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(w * (0.28 + 0.2 * ph)),
 					Color(1, 1, 1, 0.9 * (1.0 - ph)))
 	elif area.get("diamond_towers") == true:
-		DDArt.diamond_tower(self, Vector2.ZERO, w, col, flash, area.team_ink(int(team)))
+		_still(DDArt.diamond_tower, [Vector2.ZERO, w, col, flash, area.team_ink(int(team))], w * 0.45)
 	else:
-		DDArt.star_tower(self, Vector2.ZERO, STAR_TIP_T * float(area.TILE), col, flash, area.team_ink(int(team)))
+		_still(DDArt.star_tower, [Vector2.ZERO, STAR_TIP_T * float(area.TILE), col, flash,
+			area.team_ink(int(team))], STAR_TIP_T * float(area.TILE) * 0.45)
 	if hp <= 0.0:
 		return
 	if regen_t > 0.0:

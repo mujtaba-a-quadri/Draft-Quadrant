@@ -30,6 +30,9 @@ const THREE_BRIDGES := [[2.25, 1.25], [9.0, 2.0], [15.75, 1.25]]
 var bridges: Array = TWO_BRIDGES
 const CLAIM_TIME := 4.0
 const TOWER_BUFFER := 3.5
+## How close a ground troop's middle comes to a tower's: this share of the two
+## radii, as between two bodies. Under 1, so a melee reach still lands.
+const TOWER_SOLID := 0.85
 const ABILITY_COST := 2
 const ABILITY_COOLDOWN := 15.0
 ## The match clock runs in three phases (`phase`, Phase):
@@ -2438,9 +2441,72 @@ func separate_units() -> void:
 				pos[j] = pb + dir * overlap * 2.0 * wb
 				moved[i] = 1
 				moved[j] = 1
+	# a standing tower is solid to anything on the ground: whatever is inside
+	# it (walked, shoved or born there) is put back on its rim
+	for tw in towers:
+		if not is_instance_valid(tw) or tw.dead:
+			continue
+		var at: Vector2 = tw.position
+		var tr: float = tw.get_radius_t()
+		for i in n:
+			# not a building, a leaping frog, a flyer or a water troop
+			if flag[i] & 1 == 0 or flag[i] & (2 | 4 | 8 | 16) != 0:
+				continue
+			var keep: float = (rad[i] + tr) * TOWER_SOLID * TILE
+			var off: Vector2 = pos[i] - at
+			var far := off.length()
+			if far >= keep:
+				continue
+			if far < 0.001:
+				off = Vector2(board_rect().get_center().x - at.x, 0.0)
+				far = absf(off.x)
+			pos[i] = at + off / far * keep
+			moved[i] = 1
 	for i in n:
 		if moved[i] == 1:
 			units[i].position = pos[i]
+
+
+## Where a ground troop at `from`, `r` tiles wide, heads on its way to `to`:
+## `to` itself, or a point beside the first standing tower in the way. `aim`,
+## what it is after, is walked up to rather than round.
+func around_towers(from: Vector2, to: Vector2, r: float, aim: Node) -> Vector2:
+	var line := to - from
+	var length := line.length()
+	if length < 1.0:
+		return to
+	var ahead := line / length
+	var side_of := Vector2(-ahead.y, ahead.x)
+	var out := to
+	var first := INF
+	for tw in towers:
+		if not is_instance_valid(tw) or tw.dead or tw == aim:
+			continue
+		var at: Vector2 = tw.position
+		var keep: float = (r + float(tw.get_radius_t())) * TOWER_SOLID * TILE
+		var rel := at - from
+		var along := rel.dot(ahead)
+		if along <= 0.0 or along >= length or along >= first or to.distance_to(at) < keep:
+			continue
+		var across := rel.dot(side_of)
+		if absf(across) >= keep:
+			continue
+		# pass on the side it already leans to; dead ahead, the side toward the middle
+		var pass_side := -1.0 if across > 0.0 else 1.0
+		if absf(across) < 1.0:
+			pass_side = 1.0 if side_of.dot(board_rect().get_center() - at) >= 0.0 else -1.0
+		first = along
+		out = at + side_of * pass_side * (keep + 3.0)
+	return out
+
+
+## Whether a tower of either side stands on tile `t`.
+func tower_on(t: Vector2i) -> bool:
+	var c := tile_center(float(t.x) + 0.5, float(t.y) + 0.5)
+	for tw in towers:
+		if is_instance_valid(tw) and not tw.dead and tiles_between(c, tw.position) < float(tw.get_radius_t()) + 0.25:
+			return true
+	return false
 
 ## A ground troop in a channel, moved `px` sideways toward the nearer bank (the
 ## outer bank, toward the board's edge, when it stands on the middle line).
@@ -3680,6 +3746,11 @@ func can_deploy(team: int, kind: String, world: Vector2) -> bool:
 	if int(card_fp[0]) * int(card_fp[1]) > 1:
 		for ft in DDBoard.footprint_layout(t, card_fp)["tiles"]:
 			if is_water(ft):
+				return false
+	# nothing on the ground is set down on a tower; a flyer may be
+	if not bool(DDCard.get_card(kind).get("flying_unit", false)):
+		for ft in DDBoard.footprint_layout(t, card_fp)["tiles"]:
+			if tower_on(ft):
 				return false
 	# a 1x1 building blocks its tile outright; a 2x2 lets you in and shoves you off
 	var b := building_at(t)

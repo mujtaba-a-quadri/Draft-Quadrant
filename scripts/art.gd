@@ -54,6 +54,13 @@ static func coin(ci: CanvasItem, c: Vector2, r: float) -> void:
 	ci.draw_arc(c, r * 0.55, 0.0, TAU, 24, Color(0.85, 0.6, 0.15), 1.6, true)
 
 
+## The lizard rifleman in a team's ink (the board; the card sets `ink` itself).
+static func lizard_rifle(ci: CanvasItem, r: float, t: float, facing: float, kick: float, ink_col: Color) -> void:
+	ink = ink_col
+	_lizard(ci, r, t, facing, kick)
+	ink = OUTLINE
+
+
 ## r is the drawing radius in pixels; t is a shared animation clock.
 static func creature(ci: CanvasItem, kind: String, r: float, facing: float, t: float, hurt: float = 0.0, phase2: bool = false, ink_col: Color = OUTLINE, fly: bool = false) -> void:
 	ink = ink_col
